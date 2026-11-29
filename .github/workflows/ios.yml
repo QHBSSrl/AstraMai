@@ -31,7 +31,11 @@ on:
 jobs:
   build:
     name: Build iOS (unsigned)
-    runs-on: macos-14
+    # ⚠️ 用 macos-13（Intel）而不是 macos-14。
+#   第一次试 macos-14 时 CI 报「The configuration macos-14-arm64-us-default
+#   is not supported」—— 那个标签会解析成 arm64 配置，这个账号没有。
+#   macos-13 是最通用的 Intel runner，Xcode 15 够用。
+    runs-on: macos-13
 
     defaults:
       run:
