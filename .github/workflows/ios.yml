@@ -1,0 +1,81 @@
+# 用 GitHub Actions 的 macOS runner 编 iOS。
+#
+# ── 为什么需要这个 ────────────────────────────────────────────────
+#
+# iOS 只能在 macOS + Xcode 上编译。开发机是 Windows，
+# 所以把编译搬到 CI —— 推代码就出包，不用买 Mac。
+#
+# ── 关于签名 ────────────────────────────────────────────────────
+#
+# 这里用 `--no-codesign`，产出**未签名**的 Runner.app。
+#
+#   能验证：iOS 侧能不能编译通过、依赖有没有不兼容、Swift/OC 混编有没有问题
+#   不能做：直接装到 iPhone 上（iOS 要求签名）
+#
+# 要装真机需要二选一：
+#   · Apple Developer 账号（$99/年）→ 加证书 + provisioning profile 到 Secrets
+#   · 免费 Apple ID → 7 天有效期的证书，得用 Xcode 手动签名
+#
+# 需要真机包时，把证书放到仓库 Secrets，再把下面的 `--no-codesign`
+# 换成 `--export-method development` 那套流程。
+name: iOS
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'apps/flutter/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build iOS (unsigned)
+    runs-on: macos-14
+
+    defaults:
+      run:
+        working-directory: apps/flutter
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          # 和开发机保持一致，避免"本地能编、CI 编不过"
+          flutter-version: '3.35.7'
+          channel: stable
+          cache: true
+
+      - name: 拉依赖
+        run: flutter pub get
+
+      - name: 静态分析
+        run: flutter analyze
+
+      - name: 装 CocoaPods 依赖
+        run: |
+          if [ -f ios/Podfile ]; then
+            cd ios && pod install
+          else
+            echo "没有 Podfile，跳过（Flutter 首次构建会生成）"
+          fi
+
+      - name: 编译（不签名）
+        run: flutter build ios --release --no-codesign
+
+      - name: 打包成 zip
+        run: |
+          cd build/ios/iphoneos
+          # Runner.app 是个目录，压成 zip 才能作为 artifact 上传
+          ditto -c -k --sequesterRsrc --keepParent Runner.app ORhythm-ios-unsigned.zip
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ORhythm-iOS-unsigned
+          path: apps/flutter/build/ios/iphoneos/ORhythm-ios-unsigned.zip
+          retention-days: 14
+          if-no-files-found: error

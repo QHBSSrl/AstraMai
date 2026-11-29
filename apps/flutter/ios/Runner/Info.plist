@@ -13,7 +13,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>astramai</string>
+	<string>ORhythm</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -57,9 +57,29 @@
 			<string>Editor</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>astramai</string>
+				<string>ORhythm</string>
 			</array>
 		</dict>
 	</array>
-</dict>
+	<!--
+	  ATS 例外：iOS 默认禁止明文 HTTP。
+	  日志上传用的是 http://101.132.148.117:8787（Debug 包的内测上报），
+	  不放开这条 iOS 上永远传不上去。
+
+	  只对这个域名放开，不用 NSAllowsArbitraryLoads —— 那是全放开，
+	  审核有意见，也没必要。
+	-->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>101.132.148.117</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict></dict>
 </plist>

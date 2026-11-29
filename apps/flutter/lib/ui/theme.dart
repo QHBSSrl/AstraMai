@@ -61,6 +61,31 @@ ThemeData buildTheme({ColorScheme? dynamicScheme, Brightness? brightness}) {
     // 深色主题下纯黑更好看，MD3 的 surface 有点发灰
     scaffoldBackgroundColor: scheme.surface,
 
+    /*
+     * ── 平台行为（iOS / macOS 必须单独配）──────────────────────
+     *
+     * 视觉上全平台统一用 Material 3，但**行为和系统对齐**。
+     * 不配的话 iOS 用户会遇到：
+     *
+     *   · 边缘侧滑返回失效（iOS 用户的肌肉记忆，最不能忍）
+     *   · 列表滚动没有回弹，手感发"死"
+     *   · 文本选择菜单是 Android 样式
+     *
+     * 这三条不改，用户第一反应是「这不是 iPhone 应用」。
+     */
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        // iOS / macOS：Cupertino 转场，自带边缘侧滑返回
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        // Android / 其它：保持 MD3 的转场
+        TargetPlatform.android: ZoomPageTransitionsBuilder(),
+        TargetPlatform.fuchsia: ZoomPageTransitionsBuilder(),
+        TargetPlatform.linux: ZoomPageTransitionsBuilder(),
+        TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+      },
+    ),
+
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
