@@ -31,11 +31,19 @@ on:
 jobs:
   build:
     name: Build iOS (unsigned)
-    # ⚠️ 用 macos-13（Intel）而不是 macos-14。
-#   第一次试 macos-14 时 CI 报「The configuration macos-14-arm64-us-default
-#   is not supported」—— 那个标签会解析成 arm64 配置，这个账号没有。
-#   macos-13 是最通用的 Intel runner，Xcode 15 够用。
-    runs-on: macos-13
+    # ── runner 标签踩过的两个坑 ────────────────────────────────────────
+#
+#   ① `macos-14`  → 报「The configuration macos-14-arm64-us-default
+#      is not supported」。这个标签现在是 Apple Silicon，账号拿不到。
+#
+#   ② `macos-13`  → **任务永远排队，不报错**。这个镜像已经被 GitHub 退役，
+#      退役的标签不会失败，就是排不到机器 —— 比报错更难查。
+#
+#   现在用 `macos-15-intel`：GitHub 目前唯一还在维护的 Intel 镜像。
+#   Xcode 16 自带，编 Flutter iOS 够用。
+    runs-on: macos-15-intel
+    # 兜底：万一又排不到，30 分钟直接失败，不要干等
+    timeout-minutes: 30
 
     defaults:
       run:
