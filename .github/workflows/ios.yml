@@ -70,16 +70,26 @@ jobs:
       - name: 编译（不签名）
         run: flutter build ios --release --no-codesign
 
-      - name: 打包成 zip
+      - name: 打包成未签名 IPA
         run: |
           cd build/ios/iphoneos
-          # Runner.app 是个目录，压成 zip 才能作为 artifact 上传
-          ditto -c -k --sequesterRsrc --keepParent Runner.app ORhythm-ios-unsigned.zip
+
+          # ⚠️ 必须是 .ipa 而不是 .app：
+          #    用户要用 Sideloadly / AltStore 自己的 Apple ID 签名安装，
+          #    这两个工具吃的是 ipa（内部结构固定为 Payload/Runner.app）。
+          #
+          #    直接传 Runner.app 目录用户没法用 —— 那只是编译产物。
+          rm -rf Payload ORhythm-unsigned.ipa
+          mkdir -p Payload
+          cp -R Runner.app Payload/
+          zip -qry ORhythm-unsigned.ipa Payload
+
+          ls -lh ORhythm-unsigned.ipa
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: ORhythm-iOS-unsigned
-          path: apps/flutter/build/ios/iphoneos/ORhythm-ios-unsigned.zip
+          name: ORhythm-iOS-unsigned-ipa
+          path: apps/flutter/build/ios/iphoneos/ORhythm-unsigned.ipa
           retention-days: 14
           if-no-files-found: error
