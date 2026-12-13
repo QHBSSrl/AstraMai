@@ -2,8 +2,8 @@
   "package": "com.nowmes.orhythm",
   "name": "ORhythm",
   "icon": "/common/icon.png",
-  "versionName": "0.1.4",
-  "versionCode": 10400,
+  "versionName": "0.1.5",
+  "versionCode": 10500,
   "minAPILevel": 2,
   "deviceTypeList": [
     "watch"

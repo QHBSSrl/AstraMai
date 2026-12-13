@@ -24,6 +24,7 @@
     "test:vela": "npm --prefix apps/vela test",
     "bundle:core": "node scripts/bundle-core.mjs",
     "collect": "node scripts/collect-builds.mjs",
+    "bump": "node scripts/bump-version.mjs",
     "collect:all": "node scripts/collect-builds.mjs --all",
     "icon:vela": "node scripts/make-vela-icon.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",

@@ -2,8 +2,8 @@
   "package": "com.nowmes.orhythm.bandpro",
   "name": "ORhythm 手环 Pro",
   "icon": "/common/icon.png",
-  "versionName": "0.1.4",
-  "versionCode": 10400,
+  "versionName": "0.1.5",
+  "versionCode": 10500,
   "minAPILevel": 2,
   "deviceTypeList": [
     "watch",
@@ -108,8 +108,8 @@
   ],
   "packageInfo": {
     "toolkit": "2.0.5",
-    "timeStamp": "2026-11-28T15:46:39.242Z",
-    "node": "v20.18.3",
+    "timeStamp": "2026-12-13T02:35:42.650Z",
+    "node": "v22.14.0",
     "platform": "win32",
     "arch": "x64",
     "component": true

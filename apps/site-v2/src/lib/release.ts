@@ -30,7 +30,7 @@ export interface ReleaseManifest {
  * 当未配置 PUBLIC_RELEASE_MANIFEST_URL、配置为示例域名或网络拉取失败时自动降级生效
  */
 export const FALLBACK_RELEASE: ReleaseManifest = {
-  version: '0.1.4',
+  version: '0.1.5',
   releaseDate: '2026-11-19',
   channel: 'stable',
   changelogSummary: '包名正式更名为 com.nowmes.orhythm，支持舞萌 DX 与中二节奏成绩同步，小米手表/手环端手机网桥中转支持。',
