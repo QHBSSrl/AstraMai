@@ -1,0 +1,26 @@
+[Unit]
+Description=ORhythm Oracle keepalive (CPU + network)
+Documentation=https://wiki.oracle.com
+After=network-online.target
+Wants=network-online.target
+# 别因为脚本偶发失败就被 systemd 永久停掉
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/orhythm-keepalive.sh
+Restart=always
+RestartSec=10
+
+# ── 资源保护 ──────────────────────────────────────────────────────
+#
+# 保活只是个背景任务，绝不能影响 API。
+# CPUWeight 让出优先级，MemoryMax 限制它不可能吃内存
+# （sha256sum /dev/zero 本身也不占内存，这是双保险）。
+CPUWeight=10
+MemoryMax=64M
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target
