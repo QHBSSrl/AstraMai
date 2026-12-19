@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 
+import '../core/app_version.dart';
+
 /// 手机↔手表 网桥的控制通道。
 ///
 /// ── 为什么只有几个方法 ──────────────────────────────────────────────
@@ -62,6 +64,16 @@ class BridgeChannel {
     } catch (_) {
       // iOS / 鸿蒙没有这个通道 —— 网桥本来也只有 Android 有
       applicationId = '';
+      /*
+       * ⚠️ 版本号也要兜底。
+       *
+       * iOS 没有这个通道 —— 原来只清了 applicationId，
+       * versionName 停在上一次的值（首次启动就是空串），
+       * 于是页脚显示成 ORhythm · 。
+       *
+       * 用编译期常量兜底，由 bump-version 脚本跟着 pubspec 一起改。
+       */
+      versionName = kAppVersion;
     }
   }
 
