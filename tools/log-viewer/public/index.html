@@ -388,6 +388,8 @@ let reports = [];
 let currentId = null;
 let currentDetail = null;
 let filter = { q: '', level: 'all' };
+/* 详情页的日志搜索 —— 和列表搜索分开，不然搜日志会把左边列表也过滤掉 */
+let entryQ = '';
 let scopeFilter = '';
 
 /* ============================================================
@@ -486,6 +488,7 @@ async function openReport(id) {
     if (!j.ok) { $('detail').innerHTML = '<div class="empty">读不到这条报告</div>'; return; }
     currentDetail = j.data;
     filter.level = 'all';
+    entryQ = '';
     renderDetail();
   } catch (e) {
     $('detail').innerHTML = '<div class="empty">加载失败：' + esc(e.message) + '</div>';
@@ -566,8 +569,8 @@ function renderDetail() {
   });
 
   const qInput = $('entryQ');
-  qInput.value = filter.q;
-  qInput.addEventListener('input', () => { filter.q = qInput.value; renderEntries(a); });
+  qInput.value = entryQ;
+  qInput.addEventListener('input', () => { entryQ = qInput.value; renderEntries(a); });
 
   renderEntries(a);
 
@@ -581,7 +584,7 @@ function renderDetail() {
 }
 
 function renderEntries(a) {
-  const q = filter.q.trim().toLowerCase();
+  const q = entryQ.trim().toLowerCase();
   const rows = [];
   let prevT = null;
 
