@@ -1,5 +1,5 @@
 {
-  "package": "com.nowmes.orhythm.watch",
+  "package": "com.nowmes.orhythm",
   "name": "ORhythm Watch",
   "icon": "/common/icon.png",
   "versionName": "0.1.5",
@@ -114,7 +114,7 @@
   ],
   "packageInfo": {
     "toolkit": "2.0.5",
-    "timeStamp": "2026-12-20T02:03:06.532Z",
+    "timeStamp": "2026-12-20T02:13:55.834Z",
     "node": "v22.14.0",
     "platform": "win32",
     "arch": "x64",

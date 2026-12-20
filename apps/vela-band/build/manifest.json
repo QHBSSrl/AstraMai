@@ -1,5 +1,5 @@
 {
-  "package": "com.nowmes.orhythm.band",
+  "package": "com.nowmes.orhythm",
   "name": "ORhythm 手环",
   "icon": "/common/icon.png",
   "versionName": "0.1.5",
@@ -104,7 +104,7 @@
   ],
   "packageInfo": {
     "toolkit": "2.0.5",
-    "timeStamp": "2026-12-20T02:03:17.959Z",
+    "timeStamp": "2026-12-20T02:14:06.208Z",
     "node": "v22.14.0",
     "platform": "win32",
     "arch": "x64",
