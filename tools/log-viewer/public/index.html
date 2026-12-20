@@ -115,6 +115,16 @@
   .badge.warn { background: rgba(247,215,66,.15); color: var(--yellow); }
   .badge.ok { background: rgba(123,223,132,.12); color: var(--green); }
   .badge.mark { background: rgba(173,109,231,.15); color: var(--purple); }
+  /* 数据源标签：机房 / 101 */
+  .src-tag {
+    font-size: 11px;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 0 5px;
+    line-height: 16px;
+    flex: none;
+  }
 
   /* ── 右侧 ── */
   .detail { flex: 1; overflow: auto; padding: 16px 20px; min-width: 0; }
@@ -388,6 +398,8 @@ let reports = [];
 let currentId = null;
 let currentDetail = null;
 let filter = { q: '', level: 'all' };
+/* 数据源筛选：'' = 全部 / 'casdoor' = 机房 / 'cloud' = 101 */
+let sourceFilter = '';
 /* 详情页的日志搜索 —— 和列表搜索分开，不然搜日志会把左边列表也过滤掉 */
 let entryQ = '';
 let scopeFilter = '';
@@ -406,9 +418,10 @@ function reportBadges(r) {
 function renderList() {
   const q = filter.q.trim().toLowerCase();
   const list = reports.filter((r) => {
+    if (sourceFilter && r.source !== sourceFilter) return false;
     if (scopeFilter && !(r.scope || '').includes(scopeFilter)) return false;
     if (!q) return true;
-    return `${r.scope} ${r.device} ${r.message} ${r.entryCount}`.toLowerCase().includes(q);
+    return `${r.scope} ${r.device} ${r.message} ${r.entryCount} ${r.sourceLabel || ''}`.toLowerCase().includes(q);
   });
 
   if (!list.length) {
@@ -420,6 +433,7 @@ function renderList() {
     <div class="row ${r.id === currentId ? 'on' : ''}" data-id="${esc(r.id)}">
       <div class="l1">
         ${reportBadges(r)}
+        <span class="src-tag" title="数据源">${esc(r.sourceLabel || r.source || '')}</span>
         <span class="scope">${esc(r.scope || '(no scope)')}</span>
         <span class="when">${fmtTime(r.receivedAt)}</span>
       </div>
@@ -433,18 +447,53 @@ function renderList() {
 }
 
 function renderChips() {
+  /*
+   * 先按数据源分组（机房 / 101），再按 scope。
+   *
+   * 两个源都拉之后，同一件事可能只有一边有 —— 分开展示才能看出
+   * 「手机上传去了 101，但站点没响应」到底是哪边的问题。
+   */
+  const bySource = new Map();
+  for (const r of reports) {
+    const k = r.source || 'unknown';
+    bySource.set(k, (bySource.get(k) || 0) + 1);
+  }
+  const sourceLabel = (k) => (reports.find((r) => r.source === k) || {}).sourceLabel || k;
+
+  const chips = [];
+  chips.push(`<span class="chip ${sourceFilter === '' ? 'on' : ''}" data-src="">全部 ${reports.length}</span>`);
+  for (const [k, n] of bySource) {
+    chips.push(`<span class="chip ${sourceFilter === k ? 'on' : ''}" data-src="${esc(k)}">${esc(sourceLabel(k))} ${n}</span>`);
+  }
+
+  // 数据源筛选 + scope 筛选各占一行，避免 19 个 chip 挤成一团
   const scopes = new Map();
   for (const r of reports) {
     const s = r.scope || '(none)';
     scopes.set(s, (scopes.get(s) || 0) + 1);
   }
-  const chips = [`<span class="chip ${scopeFilter === '' ? 'on' : ''}" data-s="">全部 ${reports.length}</span>`];
+  const scopeChips = [];
+  scopeChips.push(`<span class="chip ${scopeFilter === '' ? 'on' : ''}" data-s="">全部 scope</span>`);
   for (const [s, n] of scopes) {
-    chips.push(`<span class="chip ${scopeFilter === s ? 'on' : ''}" data-s="${esc(s)}">${esc(s)} ${n}</span>`);
+    scopeChips.push(`<span class="chip ${scopeFilter === s ? 'on' : ''}" data-s="${esc(s)}">${esc(s)} ${n}</span>`);
   }
-  $('chips').innerHTML = chips.join('');
-  $('chips').querySelectorAll('.chip').forEach((el) => {
-    el.addEventListener('click', () => { scopeFilter = el.dataset.s; renderChips(); renderList(); });
+
+  $('chips').innerHTML =
+    `<div class="chips">${chips.join('')}</div><div class="chips" style="margin-top:6px">${scopeChips.join('')}</div>`;
+
+  $('chips').querySelectorAll('.chip[data-src]').forEach((el) => {
+    el.addEventListener('click', () => {
+      sourceFilter = el.dataset.src;
+      renderChips();
+      renderList();
+    });
+  });
+  $('chips').querySelectorAll('.chip[data-s]').forEach((el) => {
+    el.addEventListener('click', () => {
+      scopeFilter = el.dataset.s;
+      renderChips();
+      renderList();
+    });
   });
 }
 
@@ -453,8 +502,12 @@ async function load() {
   try {
     const res = await fetch('/api/reports');
     const data = await res.json();
-    if (data.error) $('meta').textContent = '拉取失败：' + data.error;
-    else $('meta').textContent = `共 ${data.reports.length} 条 · 最近拉取 ${fmtTime(data.pulledAt)}`;
+    if (data.error) {
+      $('meta').textContent = '部分数据源失败：' + data.error;
+    } else {
+      const srcs = (data.sources || []).map((s) => `${s.label} ${s.count}`).join(' · ');
+      $('meta').textContent = `${data.reports.length} 条${srcs ? '（' + srcs + '）' : ''} · 最近拉取 ${fmtTime(data.pulledAt)}`;
+    }
     reports = data.reports || [];
     renderChips();
     renderList();
@@ -498,6 +551,8 @@ async function openReport(id) {
 function renderDetail() {
   if (!currentDetail) return;
   const { report, receivedAt, from } = currentDetail;
+  const listItem = reports.find((r) => r.id === currentId) || {};
+  const srcLabel = listItem.sourceLabel || '';
   const a = analyze(report);
 
   const findingsHtml = a.findings.length
@@ -525,7 +580,7 @@ function renderDetail() {
         <h2>${esc(report.scope || '(no scope)')}</h2>
         <div class="sub">
           ${esc(report.message || '')}<br>
-          设备 ${esc(report.device || '—')} · 收到 ${fmtTime(receivedAt)} · 来源 ${esc(from || '—')}
+          设备 ${esc(report.device || '—')} · 收到 ${fmtTime(receivedAt)} · ${srcLabel ? '数据源 ' + esc(srcLabel) + ' · ' : ''}IP ${esc(from || '—')}
         </div>
       </div>
     </div>

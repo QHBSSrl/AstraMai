@@ -65,8 +65,23 @@ export const EMULATOR_SERVER_BASE = 'http://10.0.2.2:8787';
  * 服务端地址。
  * 模拟器用默认值；真机经 frp 暴露后填公网地址；局域网调试填电脑 IP。
  */
+/**
+ * 旧的阿里云实例地址。
+ *
+ * 之前「服务器线路」/ 手动填地址会把 `http://101.132.148.117:8787` 存进设置。
+ * 后来线上改成域名（隧道 → 机房），但**老用户设置里还存着这个 IP** ——
+ * 换了新包也照样打 101，绕过新域名。
+ *
+ * 所以这里把指向旧 IP 的设置作废，回落到默认域名。
+ */
+const OLD_SERVER_IP = '101.132.148.117';
+
 export function getServerBase() {
-  return readSetting('serverBase', DEFAULT_SERVER_BASE);
+  const saved = readSetting('serverBase', '');
+  if (saved && String(saved).includes(OLD_SERVER_IP)) {
+    return DEFAULT_SERVER_BASE;
+  }
+  return saved || DEFAULT_SERVER_BASE;
 }
 
 /** 规范化用户填的地址：补协议、去掉结尾斜杠。 */

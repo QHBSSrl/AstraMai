@@ -3,28 +3,32 @@
  * 内部日志分析站点（本地跑）。
  *
  * ── 为什么在本地 ────────────────────────────────────────────────
- * 这是给内部排查用的，不该对公网开放。日志里可能有用户的好友码、
- * IP、设备标识 —— 放到公网上等于把这些东西贴在门口。
+ * 给内部排查用的，不对公网开放。日志里可能有用户的好友码、IP、设备标识。
+ *
+ * ── 数据源（多个，合并展示）────────────────────────────────────
+ *
+ * 线上 API 走域名 → 隧道 → **机房**；但手机端历史上也直传过
+ * **101（阿里云）**，而且两边都可能收到日志（比如手机端刚改地址、
+ * 或旧版本还在用 IP）。所以两个源都拉，合并成一个列表：
+ *
+ *     dsh-casdoor  机房（线上 API，域名最终落到这里）
+ *     dsh-cloud    101 阿里云（旧实例，手机端以前直传这里）
+ *
+ * 每条报告带 `source` 字段，列表里能看到来自哪边。
+ * 拉取互不影响 —— 哪边 SSH 挂了，另一边的报告照常显示。
  *
  * ── 数据怎么来 ──────────────────────────────────────────────────
- * 服务端把上报存成 `data/logs/YYYY-MM-DD/<id>.json`，跑在阿里云的
- * Docker 容器里，**目录没有 bind mount 到宿主机**，所以只能在容器内读。
+ * 服务端把上报存成 `data/logs/YYYY-MM-DD/<id>.json`，跑在 Docker 容器里，
+ * 目录没挂到宿主机，只能容器内读。一次 SSH 把整个目录 tar 到 stdout。
  *
- * 一次 SSH 把整个目录 tar 到 stdout，本地解包 —— 比逐文件 scp 快得多，
- * 而且只用一个连接。
- *
- *     ssh dsh-cloud "docker exec astramai tar czf - -C /app/apps/server/data logs"
- *
- * ── 用法 ────────────────────────────────────────────────────────
+ * 用法：
  *     node tools/log-viewer/server.mjs
  *     → http://127.0.0.1:8790
- *
- * 页面上点「刷新」会重新拉一次。
  */
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { createGunzip } from 'node:zlib';
 
@@ -33,53 +37,54 @@ const run = promisify(execFile);
 const ROOT = import.meta.dirname;
 const CACHE = join(ROOT, '.cache');
 const PORT = Number(process.env.LOG_VIEWER_PORT || 8790);
-
-/*
- * SSH 别名 —— 见 ~/.ssh/config。
- *
- * ⚠️ 默认必须是 **dsh-casdoor（机房）**，不是 dsh-cloud（阿里云）。
- *
- * 线上 API 走域名 → 隧道 → 机房；阿里云那台是旧实例。
- * 之前默认 dsh-cloud，所以日志站点上只有手机端直传的那部分
- * （手机端 uploadUrl 当时也写成了阿里云 IP），
- * 手表端的 diag 上报全在机房，看不到。
- *
- * 要临时看阿里云的旧日志：LOG_VIEWER_SSH=dsh-cloud
- */
-const SSH_ALIAS = process.env.LOG_VIEWER_SSH || 'dsh-casdoor';
 const CONTAINER = process.env.LOG_VIEWER_CONTAINER || 'astramai';
 const REMOTE_DIR = process.env.LOG_VIEWER_DIR || '/app/apps/server/data';
 
+/**
+ * 数据源。
+ *
+ * `LOG_VIEWER_SSH` 指定单个源时只用它（兼容旧用法）。
+ * 否则默认两个都拉。
+ */
+const SOURCES = process.env.LOG_VIEWER_SSH
+  ? [{ key: 'single', label: process.env.LOG_VIEWER_SSH, alias: process.env.LOG_VIEWER_SSH }]
+  : [
+      { key: 'casdoor', label: '机房', alias: 'dsh-casdoor' },
+      { key: 'cloud', label: '101', alias: 'dsh-cloud' },
+    ];
+
+// 每个源的运行状态
+for (const s of SOURCES) {
+  s.pulledAt = 0;
+  s.error = '';
+  s.count = 0;
+  s.dir = join(CACHE, s.key);
+}
+
 /* ── 拉取 ───────────────────────────────────────────────────────── */
 
-let lastPull = 0;
-let lastPullError = '';
-
 /**
- * 从阿里云把日志目录 tar 回来并解包。
+ * 从某个源把日志目录 tar 回来并解包到 `CACHE/<key>`。
  *
  * ⚠️ 用 `execFile` 而不是 `exec`：参数里不带 shell，避免引号地狱。
- * tar 走管道，`-C` 指定容器内的父目录，包内路径就是 `logs/...`。
  */
-async function pull() {
-  rmSync(CACHE, { recursive: true, force: true });
-  mkdirSync(CACHE, { recursive: true });
-
+async function pullOne(source) {
   try {
-    // tar 到 stdout（二进制），用 maxBuffer 放大到 64 MB
+    rmSync(source.dir, { recursive: true, force: true });
+    mkdirSync(source.dir, { recursive: true });
+
     const { stdout } = await run(
       'ssh',
       [
         '-o', 'ConnectTimeout=15',
         '-o', 'BatchMode=yes',
-        SSH_ALIAS,
+        source.alias,
         `docker exec ${CONTAINER} tar czf - -C ${REMOTE_DIR} logs`,
       ],
       { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 },
     );
 
-    // gunzip → 存成 tar → 本地展开
-    const tarPath = join(CACHE, 'logs.tar');
+    const tarPath = join(source.dir, 'logs.tar');
     const gunzipped = await new Promise((resolve, reject) => {
       const chunks = [];
       const gz = createGunzip();
@@ -90,17 +95,23 @@ async function pull() {
     });
     writeFileSync(tarPath, gunzipped);
 
-    await run('tar', ['xf', tarPath, '-C', CACHE], { maxBuffer: 16 * 1024 * 1024 });
+    await run('tar', ['xf', tarPath, '-C', source.dir], { maxBuffer: 16 * 1024 * 1024 });
     rmSync(tarPath, { force: true });
 
-    lastPull = Date.now();
-    lastPullError = '';
+    source.pulledAt = Date.now();
+    source.error = '';
     return true;
   } catch (error) {
-    lastPullError = String(error && error.message ? error.message : error).slice(0, 400);
-    console.error('[log-viewer] 拉取失败：', lastPullError);
+    source.error = String(error && error.message ? error.message : error).slice(0, 300);
+    console.error(`[log-viewer] ${source.label} 拉取失败：`, source.error);
     return false;
   }
+}
+
+/** 拉全部源；互不影响。 */
+async function pullAll() {
+  const results = await Promise.all(SOURCES.map((s) => pullOne(s)));
+  return results.some(Boolean);
 }
 
 /* ── 读缓存 ─────────────────────────────────────────────────────── */
@@ -127,32 +138,39 @@ function collect(dir, out = []) {
   return out;
 }
 
-/** 读全部报告，按收到时间倒序。 */
+/** 读全部报告，按收到时间倒序。id 形如 `casdoor/logs/2026-12-20/xxx.json`。 */
 function loadReports() {
-  const files = collect(join(CACHE, 'logs'));
   const reports = [];
 
-  for (const file of files) {
-    try {
-      const data = JSON.parse(readFileSync(file, 'utf8'));
-      const r = data && data.report ? data.report : {};
-      const entries = Array.isArray(r.entries) ? r.entries : [];
-      reports.push({
-        // 相对路径当 id，既能定位又不会泄漏绝对路径
-        id: file.replace(CACHE + '\\', '').replace(CACHE + '/', '').replace(/\\/g, '/'),
-        receivedAt: data.receivedAt || '',
-        from: data.from || '',
-        device: r.device || '',
-        scope: r.scope || '',
-        message: r.message || '',
-        at: r.at || 0,
-        phase: r.phase || '',
-        entryCount: entries.length,
-        // 第一行错误预览，列表里就能看出是什么事
-        preview: entries.length ? String(entries[entries.length - 1].m || '').slice(0, 120) : '',
-      });
-    } catch {
-      // 坏文件跳过，不让一个坏包毁掉整个列表
+  for (const source of SOURCES) {
+    const files = collect(join(source.dir, 'logs'));
+    source.count = 0;
+
+    for (const file of files) {
+      try {
+        const data = JSON.parse(readFileSync(file, 'utf8'));
+        const r = data && data.report ? data.report : {};
+        const entries = Array.isArray(r.entries) ? r.entries : [];
+        const rel = relative(source.dir, file).replace(/\\/g, '/');
+
+        reports.push({
+          id: `${source.key}/${rel}`,
+          source: source.key,
+          sourceLabel: source.label,
+          receivedAt: data.receivedAt || '',
+          from: data.from || '',
+          device: r.device || '',
+          scope: r.scope || '',
+          message: r.message || '',
+          at: r.at || 0,
+          phase: r.phase || '',
+          entryCount: entries.length,
+          preview: entries.length ? String(entries[entries.length - 1].m || '').slice(0, 120) : '',
+        });
+        source.count += 1;
+      } catch {
+        // 坏文件跳过，别让一个坏包毁掉列表
+      }
     }
   }
 
@@ -161,9 +179,18 @@ function loadReports() {
 }
 
 function loadReport(id) {
-  // 防目录穿越：只允许 logs/ 开头、不含 ..
-  if (!id.startsWith('logs/') || id.includes('..')) return null;
-  const file = join(CACHE, id);
+  // id = `<key>/logs/...`；防目录穿越
+  const slash = id.indexOf('/');
+  if (slash <= 0) return null;
+  const key = id.slice(0, slash);
+  const rest = id.slice(slash + 1);
+  if (!rest.startsWith('logs/') || rest.includes('..')) return null;
+
+  const source = SOURCES.find((s) => s.key === key);
+  if (!source) return null;
+
+  const file = join(source.dir, rest);
+  if (!existsSync(file)) return null;
   try {
     return JSON.parse(readFileSync(file, 'utf8'));
   } catch {
@@ -182,15 +209,29 @@ function json(res, code, body) {
   res.end(text);
 }
 
+function sourceSummary() {
+  return SOURCES.map((s) => ({
+    key: s.key,
+    label: s.label,
+    alias: s.alias,
+    count: s.count,
+    pulledAt: s.pulledAt,
+    error: s.error,
+  }));
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
 
   if (url.pathname === '/api/reports') {
+    const reports = loadReports();
+    const errors = SOURCES.filter((s) => s.error).map((s) => `${s.label}: ${s.error}`);
     json(res, 200, {
       ok: true,
-      pulledAt: lastPull,
-      error: lastPullError,
-      reports: loadReports(),
+      pulledAt: Math.max(...SOURCES.map((s) => s.pulledAt || 0)),
+      sources: sourceSummary(),
+      error: errors.join(' | '),
+      reports,
     });
     return;
   }
@@ -207,12 +248,18 @@ const server = createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/refresh') {
-    const ok = await pull();
-    json(res, ok ? 200 : 500, { ok, error: lastPullError, pulledAt: lastPull });
+    const ok = await pullAll();
+    const reports = loadReports();
+    json(res, ok ? 200 : 500, {
+      ok,
+      sources: sourceSummary(),
+      error: SOURCES.filter((s) => s.error).map((s) => `${s.label}: ${s.error}`).join(' | '),
+      pulledAt: Math.max(...SOURCES.map((s) => s.pulledAt || 0)),
+      reports: reports.length,
+    });
     return;
   }
 
-  // 静态页
   if (url.pathname === '/' || url.pathname === '/index.html') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(readFileSync(join(ROOT, 'public', 'index.html')));
@@ -223,10 +270,12 @@ const server = createServer(async (req, res) => {
   res.end('not found');
 });
 
-// 启动时先拉一次；失败也让服务起来，页面上能看到错误
-await pull();
+await pullAll();
+loadReports(); // 填一次 count
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`[log-viewer] http://127.0.0.1:${PORT}`);
-  console.log(`[log-viewer] 数据源 ${SSH_ALIAS}:${CONTAINER}${REMOTE_DIR}/logs`);
+  for (const s of SOURCES) {
+    console.log(`[log-viewer] 数据源 ${s.label} → ${s.alias}:${CONTAINER}${REMOTE_DIR}/logs`);
+  }
 });
