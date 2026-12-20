@@ -28,7 +28,13 @@ class LogUploader {
   LogUploader._();
 
   /// 阿里云直连（明文）。日志不含凭证，走 HTTP 省事。
-  static const String uploadUrl = 'http://101.132.148.117:8787/api/logs';
+    // ⚠️ 用域名，不要写 IP。
+  //
+  // 原来写的是 `http://101.132.148.117:8787`（阿里云旧实例），
+  // 而线上 API 实际在**机房**（域名 → 隧道 → 机房）。
+  // 结果手机日志传到阿里云、手表日志传到机房，两个地方各一半，
+  // 排查时在日志站点上只能看到手机那一半。
+  static const String uploadUrl = 'https://api-orhythm.astranexus.cn/api/logs';
 
   /// 只在 debug 包启用。
   static bool enabled = kDebugMode;

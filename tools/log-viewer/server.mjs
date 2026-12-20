@@ -34,8 +34,19 @@ const ROOT = import.meta.dirname;
 const CACHE = join(ROOT, '.cache');
 const PORT = Number(process.env.LOG_VIEWER_PORT || 8790);
 
-/** SSH 别名 —— 见 ~/.ssh/config，指向 101.132.148.117:52778 */
-const SSH_ALIAS = process.env.LOG_VIEWER_SSH || 'dsh-cloud';
+/*
+ * SSH 别名 —— 见 ~/.ssh/config。
+ *
+ * ⚠️ 默认必须是 **dsh-casdoor（机房）**，不是 dsh-cloud（阿里云）。
+ *
+ * 线上 API 走域名 → 隧道 → 机房；阿里云那台是旧实例。
+ * 之前默认 dsh-cloud，所以日志站点上只有手机端直传的那部分
+ * （手机端 uploadUrl 当时也写成了阿里云 IP），
+ * 手表端的 diag 上报全在机房，看不到。
+ *
+ * 要临时看阿里云的旧日志：LOG_VIEWER_SSH=dsh-cloud
+ */
+const SSH_ALIAS = process.env.LOG_VIEWER_SSH || 'dsh-casdoor';
 const CONTAINER = process.env.LOG_VIEWER_CONTAINER || 'astramai';
 const REMOTE_DIR = process.env.LOG_VIEWER_DIR || '/app/apps/server/data';
 

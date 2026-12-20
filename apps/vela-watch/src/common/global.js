@@ -59,6 +59,7 @@ global.AstraMai = {
   legal,
   fetchbridge,
   update,
+  screenSize,
 };
 
 /**
