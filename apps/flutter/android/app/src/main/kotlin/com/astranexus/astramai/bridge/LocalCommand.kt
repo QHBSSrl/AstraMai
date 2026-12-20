@@ -36,7 +36,7 @@ internal fun WearableBridge.handleLocalCommand(
     requestId: String,
     url: String,
 ) {
-    Log.i(LOCAL_TAG, "本地命令 $url")
+    BridgeLog.i(LOCAL_TAG, "本地命令 $url")
 
     val handler = onLocalCommand
     if (handler == null) {
@@ -45,7 +45,7 @@ internal fun WearableBridge.handleLocalCommand(
     }
 
     val body = runCatching { handler(url) }.getOrElse { error ->
-        Log.w(LOCAL_TAG, "本地命令失败：$url", error)
+        BridgeLog.w(LOCAL_TAG, "本地命令失败：$url", error)
         sendLocalError(nodeId, requestId, 500, error.message ?: "本地命令执行失败")
         return
     }
@@ -65,7 +65,7 @@ internal fun WearableBridge.handleLocalCommand(
     )
 
     send(nodeId, frame)
-    Log.i(LOCAL_TAG, "本地命令响应 id=$requestId 长度=${body.length}")
+    BridgeLog.i(LOCAL_TAG, "本地命令响应 id=$requestId 长度=${body.length}")
 }
 
 /** 本地命令失败时回一个带错误 JSON 的响应，手环那边能显示具体原因。 */

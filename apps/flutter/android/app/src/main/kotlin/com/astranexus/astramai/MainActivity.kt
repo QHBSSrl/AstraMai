@@ -6,6 +6,7 @@ import androidx.annotation.RequiresApi
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import com.astranexus.astramai.bridge.BridgeProtocol
+import com.astranexus.astramai.bridge.BridgeLog
 import com.astranexus.astramai.bridge.WearableBridge
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.CompletableFuture
@@ -152,6 +153,17 @@ class MainActivity : FlutterActivity() {
                         "nodeName" to bridge?.nodeName,
                     ),
                 )
+                /*
+                 * 网桥的日志缓冲区（Kotlin 侧）。
+                 *
+                 * 网桥逻辑全在 Kotlin，那些 Log.i 只进系统日志，
+                 * Dart 的 LogUploader 收不到 —— 用户点「上传日志」
+                 * 时包里关于网桥的部分是空的。
+                 *
+                 * 走 BridgeLog 的环形缓冲交给 Dart 一起上传，
+                 * 不依赖 logcat 读权限。
+                 */
+                "logs" -> result.success(BridgeLog.recent())
                 /*
                  * 功能开关。
                  *

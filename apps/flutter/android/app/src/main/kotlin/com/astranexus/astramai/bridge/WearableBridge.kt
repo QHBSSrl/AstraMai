@@ -141,7 +141,7 @@ esp.body 里**，不接受分帧。
                 attach(node)
             }
             .addOnFailureListener { e ->
-                Log.w(TAG, "getConnectedNodes 失败", e)
+                BridgeLog.w(TAG, "getConnectedNodes 失败", e)
                 update(State.ERROR, explain(e))
                 if (running.get()) {
                     io.execute {
@@ -154,14 +154,14 @@ esp.body 里**，不接受分帧。
 
     private fun attach(node: Node) {
         nodeName = node.name
-        Log.i(TAG, "找到设备 ${node.name} (${node.id})")
+        BridgeLog.i(TAG, "找到设备 ${node.name} (${node.id})")
 
         // 先查权限，没有再申请
         Wearable.getAuthApi(context)
             .checkPermission(node.id, Permission.DEVICE_MANAGER)
             .addOnSuccessListener { granted: Boolean ->
                 if (granted) {
-                    Log.i(TAG, "权限已有")
+                    BridgeLog.i(TAG, "权限已有")
                     registerListener(node.id)
                 } else {
                     /*
@@ -174,7 +174,7 @@ esp.body 里**，不接受分帧。
                 }
             }
             .addOnFailureListener { e ->
-                Log.w(TAG, "checkPermission 失败", e)
+                BridgeLog.w(TAG, "checkPermission 失败", e)
                 update(State.ERROR, explain(e))
             }
     }
@@ -185,22 +185,22 @@ esp.body 里**，不接受分帧。
      * 会弹出系统授权框（手机上确认）。用户同意之后才能收发消息。
      */
     private fun requestPermission(id: String) {
-        Log.i(TAG, "申请设备管理权限")
+        BridgeLog.i(TAG, "申请设备管理权限")
         update(State.WAITING_NODE, "请在手机上允许访问手表")
 
         Wearable.getAuthApi(context)
             .requestPermission(id, Permission.DEVICE_MANAGER)
             .addOnSuccessListener { granted: Array<Permission> ->
                 if (granted.isNotEmpty()) {
-                    Log.i(TAG, "权限已授予")
+                    BridgeLog.i(TAG, "权限已授予")
                     registerListener(id)
                 } else {
-                    Log.w(TAG, "用户拒绝了权限")
+                    BridgeLog.w(TAG, "用户拒绝了权限")
                     update(State.ERROR, "没有手表权限。请在「小米运动健康」里允许 ORhythm 访问设备。")
                 }
             }
             .addOnFailureListener { e ->
-                Log.w(TAG, "requestPermission 失败", e)
+                BridgeLog.w(TAG, "requestPermission 失败", e)
                 update(State.ERROR, explain(e))
             }
     }
@@ -249,10 +249,10 @@ esp.body 里**，不接受分帧。
             .addOnSuccessListener {
                 nodeId = id
                 update(State.CONNECTED, null)
-                Log.i(TAG, "监听已注册")
+                BridgeLog.i(TAG, "监听已注册")
             }
             .addOnFailureListener { e ->
-                Log.w(TAG, "addListener 失败", e)
+                BridgeLog.w(TAG, "addListener 失败", e)
                 update(State.ERROR, explain(e))
             }
     }
@@ -262,7 +262,7 @@ esp.body 里**，不接受分帧。
     private fun handleFrame(id: String, text: String) {
         val frame = runCatching { JSONObject(text) }.getOrNull()
         if (frame == null) {
-            Log.w(TAG, "收到非 JSON：${text.take(120)}")
+            BridgeLog.w(TAG, "收到非 JSON：${text.take(120)}")
             return
         }
 
@@ -272,9 +272,9 @@ esp.body 里**，不接受分帧。
             "fetch-stream-ack" -> {
                 // 我们现在是一次性把分片全发出去，不做窗口控制。
                 // 手表端也会发 ACK，这里只记日志 —— 以后要做重传再用。
-                Log.d(TAG, "ACK id=${frame.optString("id")} ack=${frame.optInt("ack")}")
+                BridgeLog.d(TAG, "ACK id=${frame.optString("id")} ack=${frame.optInt("ack")}")
             }
-            else -> Log.d(TAG, "不认识的帧：${frame.optString("tag")}")
+            else -> BridgeLog.d(TAG, "不认识的帧：${frame.optString("tag")}")
         }
     }
 
@@ -285,18 +285,18 @@ esp.body 里**，不接受分帧。
         val caps = frame.optJSONObject("caps")
         if (caps != null) {
             peerStream = caps.optBoolean("chunk", false) && caps.optBoolean("ack", false)
-            Log.i(TAG, "对端分片能力=$peerStream")
+            BridgeLog.i(TAG, "对端分片能力=$peerStream")
         }
         if (caps != null && caps.has("maxChunkSize")) {
             val peer = caps.optInt("maxChunkSize", BridgeProtocol.CHUNK_BYTES)
             peerChunkBytes = BridgeProtocol.chunkBytesFor(peer)
-            Log.i(TAG, "对端 maxChunkSize=$peer → 我们用 $peerChunkBytes")
+            BridgeLog.i(TAG, "对端 maxChunkSize=$peer → 我们用 $peerChunkBytes")
         }
 
-        Log.i(TAG, "握手 count=$count")
+        BridgeLog.i(TAG, "握手 count=$count")
 
         if (count >= BridgeProtocol.HANDSHAKE_ROUNDS) {
-            Log.i(TAG, "握手完成")
+            BridgeLog.i(TAG, "握手完成")
             return
         }
         send(id, BridgeProtocol.handshakeReply(count + 1))
@@ -306,7 +306,7 @@ esp.body 里**，不接受分帧。
         val requestId = frame.optString("id")
         val url = frame.optString("url")
         if (requestId.isEmpty() || url.isEmpty()) {
-            Log.w(TAG, "fetch 帧缺 id 或 url")
+            BridgeLog.w(TAG, "fetch 帧缺 id 或 url")
             return
         }
 
@@ -315,7 +315,7 @@ esp.body 里**，不接受分帧。
         val headers = options?.optJSONObject("headers")
         val body = options?.optString("body")?.takeIf { it.isNotEmpty() }
 
-        Log.i(TAG, "代理请求 $method $url")
+        BridgeLog.i(TAG, "代理请求 $method $url")
 
         /*
          * `bridge://` 是**本地命令**，不是真实地址 ——
@@ -353,17 +353,17 @@ esp.body 里**，不接受分帧。
                     stream = true,
                 )
                 send(id, header)
-                Log.i(TAG, "已发流式头 id=$requestId status=${resp.status} 长度=${resp.body.size}")
+                BridgeLog.i(TAG, "已发流式头 id=$requestId status=${resp.status} 长度=${resp.body.size}")
 
                 val frames = BridgeProtocol.chunkResponse(requestId, resp.body, peerChunkBytes) { bytes ->
                     Base64.encodeToString(bytes, Base64.NO_WRAP)
                 }
-                Log.i(TAG, "分片数=${frames.size} 首帧长度=${frames.firstOrNull()?.length ?: 0}")
+                BridgeLog.i(TAG, "分片数=${frames.size} 首帧长度=${frames.firstOrNull()?.length ?: 0}")
                 for (f in frames) {
                     send(id, f)
                     Thread.sleep(4)
                 }
-                Log.i(TAG, "分片发送完毕 id=$requestId")
+                BridgeLog.i(TAG, "分片发送完毕 id=$requestId")
             } else {
                 // 单消息：整个响应体一次发完，base64 内联
                 val inline = BridgeProtocol.responseHeadInline(
@@ -374,11 +374,11 @@ esp.body 里**，不接受分帧。
                     headers = resp.headers,
                     body = Base64.encodeToString(resp.body, Base64.NO_WRAP),
                 )
-                Log.i(TAG, "已发单消息响应 id=$requestId status=${resp.status} 原始=${resp.body.size} 帧长=${inline.length}")
+                BridgeLog.i(TAG, "已发单消息响应 id=$requestId status=${resp.status} 原始=${resp.body.size} 帧长=${inline.length}")
                 send(id, inline)
             }
         }.onFailure { e ->
-            Log.w(TAG, "请求失败", e)
+            BridgeLog.w(TAG, "请求失败", e)
             send(id, BridgeProtocol.errorResponse(requestId, e.message ?: "请求失败"))
         }
     }
@@ -436,16 +436,16 @@ esp.body 里**，不接受分帧。
     internal fun send(id: String, json: String) {
         val bytes = json.toByteArray(Charsets.UTF_8)
         if (bytes.size > 60 * 1024) {
-            Log.w(TAG, "帧太大（${bytes.size} 字节），可能被 interconnect 丢掉")
+            BridgeLog.w(TAG, "帧太大（${bytes.size} 字节），可能被 interconnect 丢掉")
         }
 
         Wearable.getMessageApi(context)
             .sendMessage(id, bytes)
             .addOnSuccessListener {
-                Log.i(TAG, "sendMessage ok ${bytes.size}B ${json.take(60)}")
+                BridgeLog.i(TAG, "sendMessage ok ${bytes.size}B ${json.take(60)}")
             }
             .addOnFailureListener { e ->
-                Log.w(TAG, "sendMessage 失败", e)
+                BridgeLog.w(TAG, "sendMessage 失败", e)
                 update(State.ERROR, explain(e))
             }
     }

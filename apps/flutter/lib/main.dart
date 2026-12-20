@@ -37,6 +37,12 @@ void main() {
   LogUploader.install();
   LogUploader.mark('app start');
 
+  //
+  // 网桥的日志在 Kotlin 侧（Log.i 只进系统日志，Dart 收不到）。
+  // 接上这条通道，上传日志时一起带走 —— 不接的话网桥问题没日志可查。
+  //
+  LogUploader.nativeLogSource = BridgeChannel.nativeLogs;
+
   // 读一次编译期功能开关（网桥只在小手环版里开）
   BridgeChannel.loadFeatures();
   runApp(const AstraMaiApp());

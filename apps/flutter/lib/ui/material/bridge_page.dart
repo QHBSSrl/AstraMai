@@ -57,6 +57,10 @@ class _BridgePageState extends State<BridgePage> {
     super.initState();
     _channel.onStatusChanged = (s) {
       if (mounted) setState(() => _status = s);
+      // 记进日志：状态变化是排查网桥问题的关键时间点
+      LogUploader.mark(
+        'bridge 状态 → ${s.state} ${s.text}${s.error != null ? ' · ${s.error}' : ''}',
+      );
     };
     _refresh();
   }
@@ -65,6 +69,10 @@ class _BridgePageState extends State<BridgePage> {
     try {
       final s = await _channel.status();
       if (mounted) setState(() => _status = s);
+      // 记进日志：状态变化是排查网桥问题的关键时间点
+      LogUploader.mark(
+        'bridge 状态 → ${s.state} ${s.text}${s.error != null ? ' · ${s.error}' : ''}',
+      );
     } catch (_) {
       // 通道不可用（比如在 iOS 上）—— 保持默认状态
     }
@@ -87,6 +95,7 @@ class _BridgePageState extends State<BridgePage> {
   }
 
   Future<void> _toggle(bool on) async {
+    LogUploader.mark(on ? '用户点了启动网桥' : '用户点了停止网桥');
     setState(() => _busy = true);
     try {
       final s = on ? await _channel.start() : await _channel.stop();

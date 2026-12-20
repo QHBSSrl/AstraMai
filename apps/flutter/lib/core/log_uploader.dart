@@ -43,6 +43,15 @@ class LogUploader {
   static String _deviceId = '';
   static bool _installed = false;
 
+  ///
+  /// Kotlin 侧的日志来源（Android 网桥的日志在那边）。
+  ///
+  /// 网桥逻辑全在 Kotlin，`Log.i` 只进系统日志 —— Dart 的 debugPrint
+  /// 收不到。不接这个的话，用户点「上传日志」时网桥部分基本是空的。
+  ///
+  /// 由 App 启动时注入（`BridgeChannel.nativeLogs`）。
+  static Future<List<Map<String, dynamic>>> Function()? nativeLogSource;
+
   /// 挂上 `debugPrint` 和全局错误钩子。**在 `runApp` 之前调用。**
   static void install() {
     if (!enabled || _installed) return;
@@ -130,16 +139,44 @@ class LogUploader {
 
     mark('上报 → $scope');
     try {
+      /*
+       * 把 Kotlin 侧的网桥日志一起带上。
+       *
+       * 两边各自带时间戳，合并后按时间排序 —— 这样在分析站点上看到
+       * 的是一条完整的因果链（Dart 调用 → Kotlin 抓节点 → 发帧 → 回包），
+       * 而不是两段拼不到一起的日志。
+       */
+      final entries = _buffer.map((e) => <String, dynamic>{
+        't': e.t,
+        'lv': e.level,
+        'm': e.message,
+      }).toList();
+
+      final source = nativeLogSource;
+      if (source != null) {
+        try {
+          final native = await source();
+          for (final item in native) {
+            entries.add(<String, dynamic>{
+              't': item['t'] is num ? (item['t'] as num).toInt() : 0,
+              'lv': (item['lv'] ?? 'log').toString(),
+              'm': (item['m'] ?? '').toString(),
+            });
+          }
+          entries.sort((a, b) => ((a['t'] as int) - (b['t'] as int)));
+        } catch (_) {
+          // 拿不到原生日志不影响上报本身
+        }
+      }
+
       final body = jsonEncode({
+        'entries': entries,
         'device': await deviceId(),
         'scope': scope,
         if (message != null) 'message': message,
         if (stack != null) 'stack': stack,
         'at': DateTime.now().millisecondsSinceEpoch,
         'phase': phase,
-        'entries': _buffer
-            .map((e) => {'t': e.t, 'lv': e.level, 'm': e.message})
-            .toList(),
       });
 
       final res = await http

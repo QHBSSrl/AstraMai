@@ -81,6 +81,25 @@ class BridgeChannel {
   ///
   /// 走 MethodChannel 而不是 url_launcher：后者对鸿蒙是又一个要适配的
   /// 插件，而我们只要一个 Intent。
+  ///
+  /// 网桥的 Kotlin 侧日志（环形缓冲区里的最近几条）。
+  ///
+  /// 网桥逻辑全在 Kotlin，那些 `Log.i` 只进系统日志，Dart 收不到。
+  /// 走这条通道拿回来，由 LogUploader 一起上传 ——
+  /// **不依赖 logcat 读权限**（各 ROM 限制不一样）。
+  ///
+  /// 非 Android 平台没有这个通道，返回空列表而不是抛异常。
+  static Future<List<Map<String, dynamic>>> nativeLogs() async {
+    const ch = MethodChannel('astramai/bridge');
+    try {
+      final list = await ch.invokeListMethod<Map>('logs');
+      if (list == null) return const [];
+      return list.map((e) => Map<String, dynamic>.from(e)).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   static Future<bool> openUrl(String url) async {
     const ch = MethodChannel('astramai/bridge');
     try {
