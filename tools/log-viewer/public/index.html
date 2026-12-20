@@ -1,235 +1,627 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>ORhythm · 内部日志</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORhythm · 日志查看与分析</title>
 <style>
   :root {
     --bg: #070b16;
-    --card: #141d30;
-    --card2: #1c2740;
-    --line: #223050;
+    --panel: #0e1524;
+    --panel-2: #141d30;
+    --line: #1f2b44;
     --text: #e8eefc;
-    --dim: #9bacd0;
-    --muted: #6d7fa3;
+    --muted: #7d8fb3;
     --pink: #ff5f9e;
-    --green: #4fd6a0;
-    --amber: #ffb454;
-    --red: #ff6b6b;
+    --green: #7bdf84;
+    --yellow: #f7d742;
+    --red: #f7554a;
+    --purple: #ad6de7;
+    --cyan: #4fd6ff;
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
   body {
-    margin: 0;
     background: var(--bg);
     color: var(--text);
-    font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    font: 14px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
   }
+
   header {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 14px 20px;
+    padding: 10px 16px;
     border-bottom: 1px solid var(--line);
-    position: sticky;
-    top: 0;
-    background: var(--bg);
-    z-index: 5;
+    background: var(--panel);
+    flex: none;
   }
-  header h1 { font-size: 16px; margin: 0; color: var(--pink); }
-  header .meta { color: var(--muted); font-size: 12px; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: .3px; }
+  header h1 span { color: var(--pink); }
+  header .meta { color: var(--muted); font-size: 12px; margin-left: auto; }
   button {
-    background: var(--card2);
+    background: var(--panel-2);
     color: var(--text);
     border: 1px solid var(--line);
     border-radius: 8px;
-    padding: 6px 14px;
+    padding: 6px 12px;
     cursor: pointer;
     font-size: 13px;
   }
   button:hover { border-color: var(--pink); }
   button:disabled { opacity: .5; cursor: default; }
 
-  .layout { display: grid; grid-template-columns: 380px 1fr; height: calc(100vh - 57px); }
-  .list { overflow-y: auto; border-right: 1px solid var(--line); }
-  .detail { overflow-y: auto; padding: 16px 20px; }
+  .layout { flex: 1; display: flex; min-height: 0; }
 
-  .row {
-    padding: 10px 16px;
-    border-bottom: 1px solid var(--line);
-    cursor: pointer;
+  /* ── 左侧列表 ── */
+  .side {
+    width: 340px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+    min-height: 0;
   }
-  .row:hover { background: var(--card); }
-  .row.on { background: var(--card2); border-left: 3px solid var(--pink); }
-  .row .t { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
-  .row .m { margin-top: 2px; color: var(--text); word-break: break-word; }
-  .row .m.err { color: var(--red); }
+  .side-top { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+  input[type=search] {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 7px 10px;
+    font-size: 13px;
+    outline: none;
+  }
+  input[type=search]:focus { border-color: var(--pink); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .chip.on { border-color: var(--pink); color: var(--pink); background: rgba(255,95,158,.08); }
+
+  .list { flex: 1; overflow: auto; padding: 8px; min-height: 0; }
+  .row {
+    padding: 9px 10px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    margin-bottom: 4px;
+  }
+  .row:hover { background: var(--panel-2); }
+  .row.on { background: var(--panel-2); border-color: var(--pink); }
+  .row .l1 { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .row .scope { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .when { margin-left: auto; color: var(--muted); font-size: 11px; flex: none; }
+  .row .msg { color: var(--muted); font-size: 12px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .badge {
-    display: inline-block;
     font-size: 11px;
     padding: 0 6px;
     border-radius: 999px;
-    background: var(--card2);
-    color: var(--dim);
+    line-height: 18px;
+    flex: none;
   }
+  .badge.err { background: rgba(247,85,74,.15); color: var(--red); }
+  .badge.warn { background: rgba(247,215,66,.15); color: var(--yellow); }
+  .badge.ok { background: rgba(123,223,132,.12); color: var(--green); }
+  .badge.mark { background: rgba(173,109,231,.15); color: var(--purple); }
 
-  .empty { padding: 40px 20px; color: var(--muted); text-align: center; }
-  .err-banner {
-    margin: 12px 16px;
-    padding: 10px 12px;
-    border: 1px solid var(--red);
-    border-radius: 8px;
-    color: var(--red);
-    font-size: 12px;
-    white-space: pre-wrap;
+  /* ── 右侧 ── */
+  .detail { flex: 1; overflow: auto; padding: 16px 20px; min-width: 0; }
+  .empty { color: var(--muted); padding: 40px 10px; text-align: center; }
+
+  .rhead { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .rhead h2 { font-size: 18px; margin: 0; }
+  .rhead .sub { color: var(--muted); font-size: 12px; margin-top: 3px; word-break: break-all; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .card .k { color: var(--muted); font-size: 11px; }
+  .card .v { font-size: 20px; font-weight: 700; margin-top: 2px; }
+  .card .v.red { color: var(--red); }
+  .card .v.yellow { color: var(--yellow); }
+  .card .v.green { color: var(--green); }
+
+  /* 自动分析 */
+  .analysis { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; }
+  .analysis h3 { margin: 0 0 8px; font-size: 13px; color: var(--pink); letter-spacing: .3px; }
+  .finding { display: flex; gap: 8px; padding: 6px 0; border-top: 1px dashed rgba(255,255,255,.06); font-size: 13px; }
+  .finding:first-of-type { border-top: none; }
+  .finding .dot { flex: none; margin-top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .finding.err .dot { background: var(--red); }
+  .finding.warn .dot { background: var(--yellow); }
+  .finding.ok .dot { background: var(--green); }
+  .finding .body { min-width: 0; }
+  .finding .title { font-weight: 600; }
+  .finding .hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .finding code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12px; word-break: break-all; }
+
+  /* 工具条 */
+  .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .toolbar input[type=search] { width: 220px; }
+  .toolbar .count { color: var(--muted); font-size: 12px; margin-left: auto; }
+
+  /* 日志表 */
+  .entries { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .entry { display: flex; gap: 10px; padding: 5px 12px; border-top: 1px solid rgba(255,255,255,.04); font: 12.5px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  .entry:first-child { border-top: none; }
+  .entry .t { color: var(--muted); flex: none; width: 64px; }
+  .entry .lv { flex: none; width: 42px; text-align: center; border-radius: 4px; font-size: 11px; line-height: 18px; height: 18px; margin-top: 1px; }
+  .entry .lv.log { color: var(--muted); }
+  .entry .lv.mark { color: var(--purple); background: rgba(173,109,231,.12); }
+  .entry .lv.warn { color: var(--yellow); background: rgba(247,215,66,.12); }
+  .entry .lv.error { color: var(--red); background: rgba(247,85,74,.14); }
+  .entry .m { white-space: pre-wrap; word-break: break-all; min-width: 0; }
+  .entry.err .m { color: #ffb3ad; }
+  .entry.warn .m { color: #f3e08a; }
+  .entry.gap { color: var(--muted); font-style: italic; justify-content: center; }
+
+  .err-banner { background: rgba(247,85,74,.12); border: 1px solid rgba(247,85,74,.35); color: #ffb3ad; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; font-size: 13px; }
+
+  @media (max-width: 900px) {
+    .layout { flex-direction: column; }
+    .side { width: 100%; height: 40%; border-right: none; border-bottom: 1px solid var(--line); }
   }
-
-  h2 { font-size: 15px; margin: 0 0 10px; }
-  .kv { display: grid; grid-template-columns: 110px 1fr; gap: 4px 12px; font-size: 13px; margin-bottom: 16px; }
-  .kv .k { color: var(--muted); }
-  .kv .v { color: var(--text); word-break: break-all; }
-
-  .logs {
-    background: #05080f;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 10px 12px;
-    font: 12px/1.7 ui-monospace, Consolas, monospace;
-    max-height: 62vh;
-    overflow-y: auto;
-  }
-  .log { white-space: pre-wrap; word-break: break-word; }
-  .log .ts { color: var(--muted); margin-right: 8px; }
-  .log.warn { color: var(--amber); }
-  .log.error { color: var(--red); }
-  .log.mark { color: var(--green); }
 </style>
 </head>
 <body>
+
 <header>
-  <h1>ORhythm · 内部日志</h1>
+  <h1>OR<span>hythm</span> · 日志查看与分析</h1>
+  <button id="refresh">刷新（拉最新）</button>
   <span class="meta" id="meta">加载中…</span>
-  <span style="flex:1"></span>
-  <button id="refresh">刷新</button>
 </header>
 
 <div class="layout">
-  <div class="list" id="list">
-    <div class="empty">加载中…</div>
-  </div>
-  <div class="detail" id="detail">
-    <div class="empty">左边选一条</div>
-  </div>
+  <aside class="side">
+    <div class="side-top">
+      <input type="search" id="q" placeholder="搜索 scope / 设备 / 消息…">
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="list" id="list"><div class="empty">加载中…</div></div>
+  </aside>
+  <main class="detail" id="detail"><div class="empty">左边选一条报告</div></main>
 </div>
 
 <script>
-  let reports = [];
-  let current = '';
+/* ============================================================
+ * 小工具
+ * ============================================================ */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-  const $list = document.getElementById('list');
-  const $detail = document.getElementById('detail');
-  const $meta = document.getElementById('meta');
-  const $refresh = document.getElementById('refresh');
+function fmtTime(v) {
+  if (!v) return '—';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return String(v);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function fmtClock(ms) {
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function fmtDur(ms) {
+  if (ms < 1000) return ms + 'ms';
+  if (ms < 60000) return (ms / 1000).toFixed(1) + 's';
+  return Math.round(ms / 60000) + 'min';
+}
 
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/* ============================================================
+ * 自动分析
+ *
+ * 目标：一眼看出「这条报告说明了什么」，而不是让人从几百行里翻。
+ *
+ * 规则分三类：
+ *   ① 已知错误模式 —— 带解释和修法（从真实排查里攒的）
+ *   ② 结构分析     —— 错误/警告数、时间跨度、异常空档、重复行
+ *   ③ 结论         —— 给一句人话
+ * ============================================================ */
+
+/** 已知错误模式：命中后给出「这是什么 + 怎么修」。 */
+const PATTERNS = [
+  {
+    // 今天刚踩过：global.js 漏导 screenSize → onCreate 崩
+    test: /cannot read property '([a-zA-Z_$][\w$]*)' of (undefined|null)/,
+    title: (m) => `访问了 undefined 的属性 .${m[1]}`,
+    hint: (m) =>
+      `JS 里某个对象是 undefined。常见原因：` +
+      `① 模块没导出（比如 global.AstraMai 漏挂）；` +
+      `② 拦截器/依赖没初始化就调用了。` +
+      `看下面的调用栈定位是哪一行。`,
+    level: 'err',
+  },
+  {
+    test: /app not installed/i,
+    title: () => '手表上找不到对应包名的快应用',
+    hint: () =>
+      '手机与手表的包名必须完全一致（都应为 com.nowmes.orhythm），' +
+      '并且签名证书一致。检查两端装的是不是同一版本。',
+    level: 'err',
+  },
+  {
+    test: /握手超时|handshake|__hs__/i,
+    title: () => '网桥握手异常',
+    hint: () => '握不上手最常见的原因是：两端包名/签名不一致、或版本差异过大。',
+    level: 'warn',
+  },
+  {
+    test: /permission|权限/i,
+    title: () => '权限相关',
+    hint: () => '检查手机是否给了「附近设备 / 蓝牙」权限，以及手表的设备管理权限。',
+    level: 'warn',
+  },
+  {
+    test: /timeout|超时|timed out/i,
+    title: () => '超时',
+    hint: () => '看是网络请求超时还是网桥无响应。若前面有握手日志，多半是网桥断了。',
+    level: 'warn',
+  },
+  {
+    test: /network|网络|没联网|fetch failed|Failed host lookup|SocketException/i,
+    title: () => '网络不通',
+    hint: () =>
+      '手环没有网络模块 —— 必须开手机网桥。手表/Wi-Fi 版要确认网络正常。',
+    level: 'warn',
+  },
+  {
+    test: /abort|Abort App|render|崩溃|crash/i,
+    title: () => '应用崩溃 / 渲染失败',
+    hint: () => '看崩溃前最后几条日志。常见是启动初始化异常或内存不足。',
+    level: 'err',
+  },
+];
+
+/** 归一化一行，用于统计重复。 */
+function normalize(m) {
+  return String(m)
+    .replace(/\d{4,}/g, '<n>')
+    .replace(/[0-9a-f]{8,}/gi, '<id>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+}
+
+function analyze(report) {
+  const entries = (report.entries || []).slice().sort((a, b) => (a.t || 0) - (b.t || 0));
+  const findings = [];
+
+  const nErr = entries.filter((e) => e.lv === 'error').length;
+  const nWarn = entries.filter((e) => e.lv === 'warn').length;
+  const nMark = entries.filter((e) => e.lv === 'mark').length;
+
+  // ── 1. 已知模式 ──────────────────────────────────────────
+  const seen = new Set();
+  for (const e of entries) {
+    if (e.lv === 'log') continue;
+    for (const p of PATTERNS) {
+      const m = String(e.m || '').match(p.test);
+      if (!m) continue;
+      const key = p.title(m);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      findings.push({ level: p.level, title: key, hint: p.hint(m) });
+    }
   }
 
-  function fmtTime(iso) {
-    if (!iso) return '—';
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return iso;
-    const p = (n) => String(n).padStart(2, '0');
-    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  // ── 2. 时间线 ────────────────────────────────────────────
+  if (entries.length >= 2) {
+    const first = entries[0].t || 0;
+    const last = entries[entries.length - 1].t || 0;
+    const span = last - first;
+
+    // 找最大的空档
+    let maxGap = 0;
+    let maxGapAt = 0;
+    for (let i = 1; i < entries.length; i += 1) {
+      const gap = (entries[i].t || 0) - (entries[i - 1].t || 0);
+      if (gap > maxGap) { maxGap = gap; maxGapAt = entries[i - 1].t || 0; }
+    }
+    if (maxGap > 15000) {
+      findings.push({
+        level: 'warn',
+        title: `日志中间有 ${fmtDur(maxGap)} 的空档（从 ${fmtClock(maxGapAt)} 开始）`,
+        hint: '可能是卡住/等待超时，或用户停了操作。看空档前后两条能对得上时间线。',
+      });
+    }
   }
 
-  async function load() {
+  // ── 3. 重复 ──────────────────────────────────────────────
+  const counts = new Map();
+  for (const e of entries) {
+    const k = normalize(e.m);
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  for (const [k, n] of counts) {
+    if (n >= 5 && k.length > 4) {
+      findings.push({
+        level: 'warn',
+        title: `同一行重复了 ${n} 次`,
+        hint: `内容：${k}`,
+      });
+      break;
+    }
+  }
+
+  // ── 4. 结论 ──────────────────────────────────────────────
+  let verdict;
+  let verdictLevel = 'ok';
+  if (nErr > 0) {
+    verdict = `有 ${nErr} 条错误 —— 看下面的错误行和调用栈。`;
+    verdictLevel = 'err';
+  } else if (nWarn > 0) {
+    verdict = `没有 error，但有 ${nWarn} 条警告 —— 可能是降级/重试。`;
+    verdictLevel = 'warn';
+  } else {
+    verdict = '没有 error / warn —— 这条日志看起来是正常流程。';
+  }
+
+  return {
+    entries,
+    nErr,
+    nWarn,
+    nMark,
+    span: entries.length >= 2 ? (entries[entries.length - 1].t || 0) - (entries[0].t || 0) : 0,
+    findings,
+    verdict,
+    verdictLevel,
+  };
+}
+
+/* ============================================================
+ * 状态
+ * ============================================================ */
+let reports = [];
+let currentId = null;
+let currentDetail = null;
+let filter = { q: '', level: 'all' };
+let scopeFilter = '';
+
+/* ============================================================
+ * 列表
+ * ============================================================ */
+function reportBadges(r) {
+  // 用 scope 前缀判断一下大致类型
+  const s = r.scope || '';
+  if (s.includes('onError') || s.includes('error')) return '<span class="badge err">err</span>';
+  if (s.includes('Bridge')) return '<span class="badge ok">bridge</span>';
+  return '<span class="badge mark">' + esc(s.slice(0, 6)) + '</span>';
+}
+
+function renderList() {
+  const q = filter.q.trim().toLowerCase();
+  const list = reports.filter((r) => {
+    if (scopeFilter && !(r.scope || '').includes(scopeFilter)) return false;
+    if (!q) return true;
+    return `${r.scope} ${r.device} ${r.message} ${r.entryCount}`.toLowerCase().includes(q);
+  });
+
+  if (!list.length) {
+    $('list').innerHTML = '<div class="empty">没有匹配的报告</div>';
+    return;
+  }
+
+  $('list').innerHTML = list.map((r) => `
+    <div class="row ${r.id === currentId ? 'on' : ''}" data-id="${esc(r.id)}">
+      <div class="l1">
+        ${reportBadges(r)}
+        <span class="scope">${esc(r.scope || '(no scope)')}</span>
+        <span class="when">${fmtTime(r.receivedAt)}</span>
+      </div>
+      <div class="msg">${esc(r.message || '')} · ${r.entryCount} 行 · ${esc(r.device || '')}</div>
+    </div>
+  `).join('');
+
+  $('list').querySelectorAll('.row').forEach((el) => {
+    el.addEventListener('click', () => openReport(el.dataset.id));
+  });
+}
+
+function renderChips() {
+  const scopes = new Map();
+  for (const r of reports) {
+    const s = r.scope || '(none)';
+    scopes.set(s, (scopes.get(s) || 0) + 1);
+  }
+  const chips = [`<span class="chip ${scopeFilter === '' ? 'on' : ''}" data-s="">全部 ${reports.length}</span>`];
+  for (const [s, n] of scopes) {
+    chips.push(`<span class="chip ${scopeFilter === s ? 'on' : ''}" data-s="${esc(s)}">${esc(s)} ${n}</span>`);
+  }
+  $('chips').innerHTML = chips.join('');
+  $('chips').querySelectorAll('.chip').forEach((el) => {
+    el.addEventListener('click', () => { scopeFilter = el.dataset.s; renderChips(); renderList(); });
+  });
+}
+
+async function load() {
+  $('meta').textContent = '加载中…';
+  try {
     const res = await fetch('/api/reports');
     const data = await res.json();
+    if (data.error) $('meta').textContent = '拉取失败：' + data.error;
+    else $('meta').textContent = `共 ${data.reports.length} 条 · 最近拉取 ${fmtTime(data.pulledAt)}`;
     reports = data.reports || [];
-
-    if (data.error) {
-      $meta.textContent = '拉取失败';
-      $list.innerHTML = `<div class="err-banner">${esc(data.error)}</div>`;
-      return;
-    }
-
-    $meta.textContent = `${reports.length} 条 · 拉取于 ${fmtTime(new Date(data.pulledAt).toISOString())}`;
-
-    if (!reports.length) {
-      $list.innerHTML = '<div class="empty">还没有上报。手机上跑一次，点刷新。</div>';
-      return;
-    }
-
-    $list.innerHTML = reports.map((r) => `
-      <div class="row ${r.id === current ? 'on' : ''}" data-id="${esc(r.id)}">
-        <div class="t">
-          <span>${fmtTime(r.receivedAt)}</span>
-          <span>${r.device ? esc(r.device.slice(0, 10)) : '—'} · ${r.entryCount} 行</span>
-        </div>
-        <div class="m ${r.message ? 'err' : ''}">${esc(r.scope ? r.scope + ' · ' : '')}${esc(r.preview || r.message || '(无摘要)')}</div>
-      </div>
-    `).join('');
-
-    $list.querySelectorAll('.row').forEach((el) => {
-      el.onclick = () => open(el.dataset.id);
-    });
+    renderChips();
+    renderList();
+    if (currentId && !reports.some((r) => r.id === currentId)) currentId = null;
+  } catch (e) {
+    $('meta').textContent = '加载失败：' + e.message;
   }
+}
 
-  async function open(id) {
-    current = id;
-    $list.querySelectorAll('.row').forEach((el) => el.classList.toggle('on', el.dataset.id === id));
+async function refresh() {
+  $('refresh').disabled = true;
+  $('refresh').textContent = '拉取中…';
+  try {
+    await fetch('/api/refresh', { method: 'POST' });
+  } catch (e) { /* 下面 load 会显示错误 */ }
+  await load();
+  $('refresh').disabled = false;
+  $('refresh').textContent = '刷新（拉最新）';
+}
 
+/* ============================================================
+ * 详情
+ * ============================================================ */
+async function openReport(id) {
+  currentId = id;
+  renderList();
+  $('detail').innerHTML = '<div class="empty">加载中…</div>';
+  try {
     const res = await fetch('/api/report?id=' + encodeURIComponent(id));
-    const body = await res.json();
-    if (!body.ok) {
-      $detail.innerHTML = '<div class="empty">读不到这条</div>';
-      return;
-    }
+    const j = await res.json();
+    if (!j.ok) { $('detail').innerHTML = '<div class="empty">读不到这条报告</div>'; return; }
+    currentDetail = j.data;
+    filter.level = 'all';
+    renderDetail();
+  } catch (e) {
+    $('detail').innerHTML = '<div class="empty">加载失败：' + esc(e.message) + '</div>';
+  }
+}
 
-    const d = body.data || {};
-    const r = d.report || {};
-    const entries = Array.isArray(r.entries) ? r.entries : [];
+function renderDetail() {
+  if (!currentDetail) return;
+  const { report, receivedAt, from } = currentDetail;
+  const a = analyze(report);
 
-    const logs = entries.map((e) => {
-      const lv = String(e.lv || 'log');
-      const d0 = new Date(Number(e.t) || 0);
-      const p = (n) => String(n).padStart(2, '0');
-      const ts = isNaN(d0.getTime())
-        ? '--:--:--'
-        : `${p(d0.getHours())}:${p(d0.getMinutes())}:${p(d0.getSeconds())}.${String(d0.getMilliseconds()).padStart(3, '0')}`;
-      return `<div class="log ${esc(lv)}"><span class="ts">${ts}</span>${esc(e.m)}</div>`;
-    }).join('');
+  const findingsHtml = a.findings.length
+    ? a.findings.map((f) => `
+        <div class="finding ${f.level}">
+          <span class="dot"></span>
+          <div class="body">
+            <div class="title">${esc(f.title)}</div>
+            <div class="hint">${esc(f.hint)}</div>
+          </div>
+        </div>`).join('')
+    : '<div class="finding ok"><span class="dot"></span><div class="body"><div class="title">没有命中任何已知错误模式</div></div></div>';
 
-    $detail.innerHTML = `
-      <h2>${esc(r.scope || '上报')}</h2>
-      <div class="kv">
-        <div class="k">收到</div><div class="v">${fmtTime(d.receivedAt)}</div>
-        <div class="k">设备</div><div class="v">${esc(r.device || '—')}</div>
-        <div class="k">来源 IP</div><div class="v">${esc(d.from || '—')}</div>
-        <div class="k">阶段</div><div class="v">${esc(r.phase || '—')}</div>
-        <div class="k">错误</div><div class="v">${esc(r.message || '—')}</div>
-        ${r.stack ? `<div class="k">堆栈</div><div class="v">${esc(r.stack)}</div>` : ''}
-        <div class="k">日志</div><div class="v">${entries.length} 行</div>
+  const levels = [
+    ['all', '全部 ' + a.entries.length],
+    ['error', '错误 ' + a.nErr],
+    ['warn', '警告 ' + a.nWarn],
+    ['mark', '标记 ' + a.nMark],
+    ['log', '普通'],
+  ];
+
+  $('detail').innerHTML = `
+    <div class="rhead">
+      <div>
+        <h2>${esc(report.scope || '(no scope)')}</h2>
+        <div class="sub">
+          ${esc(report.message || '')}<br>
+          设备 ${esc(report.device || '—')} · 收到 ${fmtTime(receivedAt)} · 来源 ${esc(from || '—')}
+        </div>
       </div>
-      <div class="logs">${logs || '<div class="log">（空）</div>'}</div>
-    `;
+    </div>
+
+    <div class="cards">
+      <div class="card"><div class="k">错误</div><div class="v ${a.nErr ? 'red' : 'green'}">${a.nErr}</div></div>
+      <div class="card"><div class="k">警告</div><div class="v ${a.nWarn ? 'yellow' : 'green'}">${a.nWarn}</div></div>
+      <div class="card"><div class="k">总行数</div><div class="v">${a.entries.length}</div></div>
+      <div class="card"><div class="k">时间跨度</div><div class="v">${fmtDur(a.span)}</div></div>
+    </div>
+
+    <div class="analysis">
+      <h3>自动分析</h3>
+      <div class="finding ${a.verdictLevel}"><span class="dot"></span><div class="body"><div class="title">${esc(a.verdict)}</div></div></div>
+      ${findingsHtml}
+    </div>
+
+    <div class="toolbar">
+      <input type="search" id="entryQ" placeholder="筛选日志内容…">
+      <span class="count" id="entryCount"></span>
+      <button id="copy">复制这条报告（JSON）</button>
+    </div>
+
+    <div class="entries" id="entries"></div>
+  `;
+
+  // 级别 chips
+  const chipsHtml = levels.map(([k, label]) =>
+    `<span class="chip ${filter.level === k ? 'on' : ''}" data-lv="${k}">${label}</span>`).join('');
+  const toolbar = $('detail').querySelector('.toolbar');
+  const levelChips = document.createElement('div');
+  levelChips.className = 'chips';
+  levelChips.innerHTML = chipsHtml;
+  toolbar.insertBefore(levelChips, toolbar.firstChild);
+  levelChips.querySelectorAll('.chip').forEach((el) => {
+    el.addEventListener('click', () => {
+      filter.level = el.dataset.lv;
+      renderDetail();
+      // 保留搜索词
+    });
+  });
+
+  const qInput = $('entryQ');
+  qInput.value = filter.q;
+  qInput.addEventListener('input', () => { filter.q = qInput.value; renderEntries(a); });
+
+  renderEntries(a);
+
+  $('copy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(currentDetail, null, 2));
+      $('copy').textContent = '已复制 ✓';
+      setTimeout(() => { const b = $('copy'); if (b) b.textContent = '复制这条报告（JSON）'; }, 1500);
+    } catch { /* 忽略 */ }
+  });
+}
+
+function renderEntries(a) {
+  const q = filter.q.trim().toLowerCase();
+  const rows = [];
+  let prevT = null;
+
+  for (const e of a.entries) {
+    if (filter.level !== 'all' && e.lv !== filter.level) continue;
+    if (q && !String(e.m).toLowerCase().includes(q)) continue;
+
+    // 空档标注
+    if (prevT != null) {
+      const gap = (e.t || 0) - prevT;
+      if (gap > 15000) {
+        rows.push(`<div class="entry gap">… ${fmtDur(gap)} 空档 …</div>`);
+      }
+    }
+    prevT = e.t;
+
+    const lvClass = e.lv === 'error' ? 'err' : e.lv === 'warn' ? 'warn' : '';
+    rows.push(`
+      <div class="entry ${lvClass}">
+        <span class="t">${fmtClock(e.t || 0)}</span>
+        <span class="lv ${esc(e.lv)}">${esc(e.lv)}</span>
+        <span class="m">${esc(e.m)}</span>
+      </div>`);
   }
 
-  $refresh.onclick = async () => {
-    $refresh.disabled = true;
-    $refresh.textContent = '拉取中…';
-    try {
-      await fetch('/api/refresh', { method: 'POST' });
-      await load();
-      if (current) await open(current);
-    } finally {
-      $refresh.disabled = false;
-      $refresh.textContent = '刷新';
-    }
-  };
+  $('entries').innerHTML = rows.length
+    ? rows.join('')
+    : '<div class="empty">没有匹配的日志行</div>';
+  if ($('entryCount')) $('entryCount').textContent = `显示 ${rows.filter((r) => !r.includes('entry gap')).length} / ${a.entries.length}`;
+}
 
-  load();
+/* ============================================================
+ * 绑定
+ * ============================================================ */
+$('refresh').addEventListener('click', refresh);
+$('q').addEventListener('input', () => { filter.q = $('q').value; renderList(); });
+
+load();
+// 每 30 秒自动刷新列表（不重绘详情，避免打断阅读）
+setInterval(() => { if (!currentDetail) load(); }, 30000);
 </script>
 </body>
 </html>
