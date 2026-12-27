@@ -238,7 +238,7 @@
 
 
 
-function parseMaidata(text) {
+function parseMaidata(text, onlyIndex) {
   const clean = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 
   const meta = {};
@@ -269,6 +269,14 @@ function parseMaidata(text) {
     const mm = key.match(/^inote_(\d+)$/);
     if (!mm) continue;
     const index = Number(mm[1]);
+    /*
+     * 只解析要显示的那一个难度。
+     *
+     * 一整份 maidata 有 5 个难度（~6000 个音符对象）——
+     * 全部解析手表直接 out of memory（实测）。
+     * 用户只看一个难度，没必要把别的也建出来。
+     */
+    if (onlyIndex != null && index !== onlyIndex) continue;
     const chart = parseInote(fields[key], meta.bpm);
     charts[index] = {
       index,
@@ -536,7 +544,10 @@ function readDur(p, bpm) {
     onChartText(text, target) {
       let parsed = null;
       try {
-        parsed = parseMaidata(text);
+        // 难度是 0 基（0=初级 … 4=Re:Master），maidata 里对应 inote_{n+2}
+        // 只解析这一个难度（全部解析会 OOM）。
+        const wantIndex = Number(target.difficulty) + 2;
+        parsed = parseMaidata(text, wantIndex);
       } catch (error) {
         console.error('[AstraMai] 谱面解析失败：', error);
         // 把异常原文也显示出来 —— 真机上看不到 console，
