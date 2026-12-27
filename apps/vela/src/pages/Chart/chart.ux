@@ -210,7 +210,7 @@
    *
    * 2 秒在 432 屏上大约是 190px/s 的滚动速度，够看清又不会太挤。
    */
-  const LOOKAHEAD = 2.0;
+  const LOOKAHEAD = 1.6;
 
   /** 谱面区高度，也是判定线在字段里的 y。 */
   const FIELD_H = 372;
@@ -228,7 +228,7 @@
   };
 
   /** 刷新间隔（毫秒）。Vela 上没有 requestAnimationFrame 可用。 */
-  const TICK_MS = 80;
+  const TICK_MS = 100;
 
   /* ── simai 解析器（内联）───────────────────────────────────────
    * 原本在 common/simai.js，但 Vela 的打包器会静默丢掉那个模块
@@ -291,18 +291,38 @@ function parseMaidata(text, onlyIndex) {
 
 function parseInote(text, defaultBpm) {
   const s = String(text || '').replace(/\s+/g, '');
-  const notes = [];
+
+  /*
+   * 时间轴用**平行数组**存，一个音符不建对象。
+   *
+   * 之前是 1200 个 {t,type,from,to,dur} 对象 —— 手表 JS 堆扛不住，
+   * 真机直接 `out of memory`。改成一个音符 = 5 个数字。
+   *
+   *   nt 时间(秒)  nk 类型  nf 起始键(0-7)  no 终点键  nd 时长(秒)
+   *   类型：0 tap / 1 hold / 2 slide / 3 break / 4 touch
+   */
+  const nt = [];
+  const nk = [];
+  const nf = [];
+  const no = [];
+  const nd = [];
+
+  const add = (t, k, f, o, d) => {
+    nt.push(t);
+    nk.push(k);
+    nf.push(f);
+    no.push(o);
+    nd.push(d || 0);
+  };
 
   let bpm = defaultBpm || 120;
   let divisions = 4;
-  let slot = 0;
-  let sec = 0; // 当前时间（秒）
-
+  let sec = 0;
   let i = 0;
   let field = '';
 
   const flush = () => {
-    if (field) handleField(field, sec, bpm, notes);
+    if (field) handleField(field, sec, bpm, add);
     field = '';
   };
 
@@ -310,7 +330,6 @@ function parseInote(text, defaultBpm) {
     const c = s[i];
 
     if (c === '(') {
-      // (bpm)
       flush();
       const end = s.indexOf(')', i);
       if (end < 0) break;
@@ -321,25 +340,18 @@ function parseInote(text, defaultBpm) {
     }
 
     if (c === '{') {
-      // {n} —— 新小节 / 改分拍
       flush();
       const end = s.indexOf('}', i);
       if (end < 0) break;
       const n = Number(s.slice(i + 1, end));
       if (n > 0) divisions = n;
-      slot = 0;
       i = end + 1;
       continue;
     }
 
     if (c === ',') {
       flush();
-      slot += 1;
       sec += (4 / divisions) * (60 / bpm);
-      if (slot >= divisions) {
-        slot = 0;
-        // 小节边界：时间已经按拍数推进，正好对齐
-      }
       i += 1;
       continue;
     }
@@ -354,32 +366,18 @@ function parseInote(text, defaultBpm) {
   }
   flush();
 
-  notes.sort((a, b) => a.t - b.t);
-
-  const stats = { total: 0, tap: 0, hold: 0, slide: 0, touch: 0, break: 0 };
-  for (const n of notes) {
-    stats[n.type] = (stats[n.type] || 0) + 1;
-    if (n.type !== 'touch') stats.total += 1;
-  }
-
-  return { notes, stats, duration: sec };
+  return { notes: { t: nt, k: nk, f: nf, o: no, d: nd }, duration: sec };
 }
 
 const SLIDE_RE = /^(\d)?(b)?(pp|qq|p|q|w|s|z|v|V|-|>|<|\^)(\d)/;
 
-function handleField(field, t, bpm, notes) {
+function handleField(field, t, bpm, add) {
   if (!field || field === '*') return;
 
   for (const part of field.split('/')) {
     const p = part.replace(/^\*+/, '');
     if (!p) continue;
 
-    /*
-     * `*` 分隔的是同一条滑条的续接：
-     *   1<5[4:1]*>5[4:1]        → 1→5，然后 5→5
-     *   6b<3[8:3]*qq3[8:3]      → 6→3（break），然后 3→3
-     * 续接段可以省略起点数字（`>5` / `qq3`），起点就是上一段的终点。
-     */
     const segs = p.split('*');
     let prevTo = 0;
 
@@ -392,43 +390,33 @@ function handleField(field, t, bpm, notes) {
         const from = slide[1] ? Number(slide[1]) : prevTo;
         const to = Number(slide[4]);
         const isBreak = Boolean(slide[2]);
-        const dur = readDur(seg, bpm);
-        notes.push({ t, type: 'slide', from, to, dur, break: isBreak });
-        // break 滑条同时算一个 break（API 的物量也是这么算的）
-        if (isBreak) notes.push({ t, type: 'break', from });
+        add(t, 2, from, to, readDur(seg, bpm));
+        if (isBreak) add(t, 3, from, from, 0);
         prevTo = to;
         continue;
       }
 
-      // 非滑条的段（tap / hold / break / touch）只在第一段处理
       if (si > 0) continue;
 
-      // hold: 1h[2:1]
       const hold = seg.match(/^(\d)h/);
       if (hold) {
-        const dur = readDur(seg, bpm);
-        notes.push({ t, type: 'hold', from: Number(hold[1]), dur });
+        add(t, 1, Number(hold[1]), 0, readDur(seg, bpm));
         continue;
       }
 
-      // touch
       if (/^[Tt]/.test(seg)) {
-        notes.push({ t, type: 'touch' });
+        add(t, 4, 0, 0, 0);
         continue;
       }
 
-      // break: 1b
       const brk = seg.match(/^(\d)b/i);
       if (brk) {
-        notes.push({ t, type: 'break', from: Number(brk[1]) });
+        add(t, 3, Number(brk[1]), 0, 0);
         continue;
       }
 
-      // tap: 1
       const tap = seg.match(/^(\d)/);
-      if (tap) {
-        notes.push({ t, type: 'tap', from: Number(tap[1]) });
-      }
+      if (tap) add(t, 0, Number(tap[1]), 0, 0);
     }
   }
 }
@@ -568,19 +556,19 @@ function readDur(p, bpm) {
       const idx = Number(target.difficulty) + 2;
       const chart = parsed && parsed.charts ? parsed.charts[idx] : null;
 
-      if (!chart || !chart.notes || chart.notes.length === 0) {
+      if (!chart || !chart.notes || chart.notes.t.length === 0) {
         this.message = '这张谱面没有音符数据';
         return;
       }
 
       this.allNotes = chart.notes;
       this.duration =
-        chart.duration || chart.notes[chart.notes.length - 1].t + 2;
+        chart.duration || chart.notes.t[chart.notes.t.length - 1] + 2;
       this.cursor = 0;
       this.loaded = true;
       this.ended = false;
       this.message = '';
-      this.subText = this.diffLabel + ' ' + this.level + ' · ' + chart.notes.length + ' 音符';
+      this.subText = this.diffLabel + ' ' + this.level + ' · ' + chart.notes.t.length + ' 音符';
 
       // 给 0.8 秒起跑缓冲：负数表示「还没到 0 秒」
       this.elapsed = -0.8;
@@ -694,27 +682,29 @@ function readDur(p, bpm) {
     },
 
     buildView(now) {
-      const notes = this.allNotes;
+      const n = this.allNotes;
+      const nt = n.t;
+      const nk = n.k;
+      const nf = n.f;
+      const no = n.o;
+      const nd = n.d;
+      const total = nt.length;
       const out = [];
 
-      // 推进 cursor：已经完全划过的音符跳过
-      while (
-        this.cursor < notes.length &&
-        notes[this.cursor].t + (notes[this.cursor].dur || 0) < now - 0.4
-      ) {
+      while (this.cursor < total && nt[this.cursor] + (nd[this.cursor] || 0) < now - 0.4) {
         this.cursor += 1;
       }
 
-      for (let i = this.cursor; i < notes.length; i += 1) {
-        const n = notes[i];
-        if (n.t > now + LOOKAHEAD) break;
+      for (let i = this.cursor; i < total; i += 1) {
+        const t = nt[i];
+        if (t > now + LOOKAHEAD) break;
+        const k = nk[i];
+        const dur = nd[i] || 0;
+        const lane = (nf[i] || 1) - 1;
 
-        const dur = n.dur || 0;
-
-        if (n.type === 'hold') {
-          const lane = (n.from || 1) - 1;
-          const yTop = this.yAt(n.t + dur, now) - 16;
-          const yBot = this.yAt(n.t, now) + 16;
+        if (k === 1) {
+          const yTop = this.yAt(t + dur, now) - 16;
+          const yBot = this.yAt(t, now) + 16;
           out.push({
             x: lane * LANE_W + 11,
             y: yTop,
@@ -726,11 +716,11 @@ function readDur(p, bpm) {
           continue;
         }
 
-        if (n.type === 'slide') {
-          const x0 = ((n.from || 1) - 1) * LANE_W + LANE_W / 2;
-          const x1 = ((n.to || 1) - 1) * LANE_W + LANE_W / 2;
-          const y0 = this.yAt(n.t, now);
-          const y1 = this.yAt(n.t + dur, now);
+        if (k === 2) {
+          const x0 = lane * LANE_W + LANE_W / 2;
+          const x1 = ((no[i] || 1) - 1) * LANE_W + LANE_W / 2;
+          const y0 = this.yAt(t, now);
+          const y1 = this.yAt(t + dur, now);
           const dx = x1 - x0;
           const dy = y1 - y0;
           const len = Math.max(12, Math.sqrt(dx * dx + dy * dy));
@@ -745,15 +735,13 @@ function readDur(p, bpm) {
           continue;
         }
 
-        // tap / break / touch —— 方块
-        const size = n.type === 'break' ? 38 : 32;
-        const lane = (n.from || 1) - 1;
+        const size = k === 3 ? 38 : 32;
         out.push({
           x: lane * LANE_W + (LANE_W - size) / 2,
-          y: this.yAt(n.t, now) - size / 2,
+          y: this.yAt(t, now) - size / 2,
           w: size,
           h: size,
-          color: COLORS[n.type] || COLORS.tap,
+          color: k === 3 ? COLORS.break : k === 4 ? COLORS.touch : COLORS.tap,
           rot: 0,
         });
       }
