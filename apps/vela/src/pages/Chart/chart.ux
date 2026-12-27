@@ -539,7 +539,10 @@ function readDur(p, bpm) {
         parsed = parseMaidata(text);
       } catch (error) {
         console.error('[AstraMai] 谱面解析失败：', error);
-        this.message = '谱面解析失败';
+        // 把异常原文也显示出来 —— 真机上看不到 console，
+        // 只有这样才知道是哪一句抛的。
+        const detail = error && error.message ? String(error.message) : String(error);
+        this.message = '谱面解析失败：' + detail.slice(0, 48);
         // 把真正的异常栈报回服务器 —— 否则只知道「解析失败」，
         // 不知道是哪个字符 / 哪个运行时 API 炸的。
         try {
