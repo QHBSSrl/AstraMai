@@ -540,6 +540,13 @@ function readDur(p, bpm) {
       } catch (error) {
         console.error('[AstraMai] 谱面解析失败：', error);
         this.message = '谱面解析失败';
+        // 把真正的异常栈报回服务器 —— 否则只知道「解析失败」，
+        // 不知道是哪个字符 / 哪个运行时 API 炸的。
+        try {
+          diag.reportError('chart:parse', error);
+        } catch (reportError) {
+          // 上报失败就算了
+        }
         return;
       }
 
