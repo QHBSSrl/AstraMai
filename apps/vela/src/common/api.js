@@ -567,3 +567,26 @@ export async function searchPhigrosSongs(keyword, limit = 20) {
     hasMore: Boolean(data.hasMore),
   };
 }
+
+/* ── 谱面文本（谱面确认用）──────────────────────────────────────── */
+
+/**
+ * 取一首歌的 simai 谱面文本。
+ *
+ * 来源：落雪的公开静态资源 —— 一个 `.txt` 里含该曲**所有难度**
+ * （`&inote_2=` ~ `&inote_6=`），由 `common/simai.js` 解析。
+ *
+ * 注意这里**不走 `getServerBase()`**：谱面文件不在我们自己的服务器上。
+ * 直接拿绝对 URL 走 `getRawFetch`（手表走 @system.fetch，手环走网桥）。
+ */
+export async function fetchChartText(songId) {
+  const id = String(songId == null ? '' : songId).trim();
+  if (!/^\d+$/.test(id)) throw new Error('谱面 ID 不合法');
+
+  const url = `https://assets2.lxns.net/maimai/chart/${id}.txt`;
+  const response = await getRawFetch()(url, { method: 'GET' });
+  if (!response.ok) throw new Error(`谱面文件返回 HTTP ${response.status}`);
+  const text = await response.text();
+  if (!text || text.indexOf('&inote_') < 0) throw new Error('谱面文件内容不对');
+  return text;
+}

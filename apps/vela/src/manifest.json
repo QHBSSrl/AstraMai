@@ -73,6 +73,10 @@
         "component": "song",
         "path": "/song"
       },
+        "pages/Chart": {
+          "component": "chart",
+          "path": "/chart"
+        },
       "pages/Sync": {
         "component": "sync",
         "path": "/sync"

@@ -1,0 +1,534 @@
+<template>
+  <!--
+    谱面确认 · RW（432×514）
+
+    ── 做什么 ──────────────────────────────────────────────────────
+    从歌曲详情页点某个难度进来，把那张谱面的音符**按时间滚下来**：
+    8 条轨道，音符从屏幕上方落到下方判定线。
+
+        tap    品红方块          break  黄色大方块
+        hold   青色长条          slide  紫色斜条（起点 → 终点）
+        touch  绿色（DX 谱）
+
+    ── 数据从哪来 ──────────────────────────────────────────────────
+    `api.fetchChartText(songId)` 取落雪的 maidata（simai 文本），
+    `common/simai.js` 解析成 `{ t, type, from, to, dur }` 的时间轴。
+
+    ── 怎么画 ──────────────────────────────────────────────────────
+    Vela **没有 canvas**，所以每个音符是一个绝对定位的 div，
+    每 80ms 重新算一次位置并更新 `viewNotes`（只放当前可见的 2 秒窗口，
+    ~20-50 个）。已经划过的音符用 cursor 推进，不重复算。
+
+    ── 操作 ────────────────────────────────────────────────────────
+        点画面  暂停 / 继续（播完点一下重播）
+        右上角  倍速 1.0x ↔ 1.5x
+        ‹ 返回  回歌曲详情
+  -->
+  <div class="page">
+    <div class="top">
+      <div class="back" @click="onBack">
+        <text class="back__text">‹</text>
+      </div>
+      <div class="top__mid">
+        <text class="top__title">{{ title }}</text>
+        <text class="top__sub">{{ subText }}</text>
+      </div>
+      <div class="speed" @click="toggleSpeed">
+        <text class="speed__text">{{ speedLabel }}</text>
+      </div>
+    </div>
+
+    <div class="field" @click="togglePause">
+      <!-- 7 条轨道分隔线 -->
+      <div class="lane" for="{{ lanes }}" style="left: {{ $item.x }}px;"></div>
+
+      <!-- 当前可见窗口里的音符 -->
+      <div
+        class="note"
+        for="{{ viewNotes }}"
+        style="left: {{ $item.x }}px; top: {{ $item.y }}px; width: {{ $item.w }}px; height: {{ $item.h }}px; background-color: {{ $item.color }}; transform: rotate({{ $item.rot }}deg);"
+      ></div>
+
+      <div class="hitline"></div>
+      <text class="field__msg" if="{{ message }}">{{ message }}</text>
+    </div>
+
+    <div class="bar">
+      <text class="bar__text">{{ progressText }}</text>
+      <text class="bar__hint">{{ hintText }}</text>
+    </div>
+  </div>
+</template>
+
+<style lang="less">
+  @import '../../common/theme-tokens.less';
+
+  .page {
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    padding: 12px 16px 0;
+    background-color: #070b16;
+  }
+
+  /* ── 顶栏 ──────────────────────────────────────────────────── */
+  .top {
+    flex-direction: row;
+    align-items: center;
+    width: 100%;
+    height: 56px;
+  }
+
+  .back {
+    align-items: center;
+    justify-content: center;
+    width: 52px;
+    height: 44px;
+    border-radius: 14px;
+    background-color: #182442;
+  }
+
+  .back__text {
+    font-size: 28px;
+    color: #ffffff;
+  }
+
+  .top__mid {
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    margin-left: 10px;
+    height: 48px;
+    overflow: hidden;
+  }
+
+  .top__title {
+    font-size: 20px;
+    color: #ffffff;
+    lines: 1;
+    text-overflow: ellipsis;
+  }
+
+  .top__sub {
+    font-size: 13px;
+    color: #9bacd0;
+    margin-top: 2px;
+    lines: 1;
+    text-overflow: ellipsis;
+  }
+
+  .speed {
+    align-items: center;
+    justify-content: center;
+    width: 58px;
+    height: 36px;
+    border-radius: 10px;
+    background-color: #182442;
+    margin-left: 8px;
+  }
+
+  .speed__text {
+    font-size: 15px;
+    color: #ffffff;
+  }
+
+  /* ── 谱面区 ────────────────────────────────────────────────── */
+  .field {
+    position: relative;
+    flex-direction: row;
+    width: 100%;
+    height: 372px;
+    margin-top: 6px;
+    border-radius: 16px;
+    background-color: #0a1220;
+    overflow: hidden;
+  }
+
+  .lane {
+    position: absolute;
+    top: 0;
+    width: 1px;
+    height: 372px;
+    background-color: #101c31;
+  }
+
+  .note {
+    position: absolute;
+    border-radius: 6px;
+  }
+
+  .hitline {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 3px;
+    background-color: #ff5f9e;
+  }
+
+  .field__msg {
+    position: absolute;
+    left: 0;
+    top: 150px;
+    width: 100%;
+    font-size: 17px;
+    color: #9bacd0;
+    text-align: center;
+  }
+
+  /* ── 底栏 ──────────────────────────────────────────────────── */
+  .bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    height: 46px;
+  }
+
+  .bar__text {
+    font-size: 14px;
+    color: #e8eefc;
+  }
+
+  .bar__hint {
+    font-size: 12px;
+    color: #6d7fa3;
+  }
+</style>
+
+<script>
+  import { parseMaidata } from '../../common/simai.js';
+
+  const { api, diag, navigation, store } = global.AstraMai;
+  const { mark } = diag;
+  const { goBack } = navigation;
+  const { readSetting, warmUp } = store;
+
+  /** 歌曲详情页写进来的目标：{ songId, difficulty, diffLabel, level, title }。 */
+  const STORAGE_KEY = 'chartTarget';
+
+  /**
+   * 可见窗口（秒）：屏幕上同时出现多少秒的音符。
+   *
+   * 2 秒在 432 屏上大约是 190px/s 的滚动速度，够看清又不会太挤。
+   */
+  const LOOKAHEAD = 2.0;
+
+  /** 谱面区高度，也是判定线在字段里的 y。 */
+  const FIELD_H = 372;
+
+  /** 8 条轨道每条 50px（400 / 8）。 */
+  const LANE_W = 50;
+
+  /** 音符颜色。 */
+  const COLORS = {
+    tap: '#ff5f9e',
+    hold: '#4fd6ff',
+    slide: '#ad6de7',
+    break: '#f7d742',
+    touch: '#7bdf84',
+  };
+
+  /** 刷新间隔（毫秒）。Vela 上没有 requestAnimationFrame 可用。 */
+  const TICK_MS = 80;
+
+  export default {
+    private: {
+      title: '谱面确认',
+      subText: '',
+      speedLabel: '1.0x',
+      progressText: '',
+      hintText: '点画面暂停',
+      message: '加载谱面…',
+      viewNotes: [],
+      lanes: [],
+    },
+
+    onInit() {
+      mark('Chart:onInit');
+      this.lanes = [];
+      for (let i = 1; i < 8; i += 1) this.lanes.push({ x: i * LANE_W });
+
+      this.timer = null;
+      this.allNotes = [];
+      this.duration = 0;
+      this.cursor = 0;
+      this.speed = 1;
+      this.elapsed = 0;
+      this.playStart = Date.now();
+      this.paused = true;
+      this.ended = false;
+      this.loaded = false;
+      this.lastProgress = '';
+
+      this.load();
+    },
+
+    onDestroy() {
+      this.stopTimer();
+    },
+
+    /** 离开页面停表，别让定时器在后台空转（耗电）。 */
+    onHide() {
+      this.stopTimer();
+    },
+
+    onBack() {
+      this.stopTimer();
+      goBack('/song');
+    },
+
+    stopTimer() {
+      if (this.timer) {
+        clearInterval(this.timer);
+        this.timer = null;
+      }
+    },
+
+    /* ── 加载 ─────────────────────────────────────────────────── */
+
+    load() {
+      warmUp([STORAGE_KEY])
+        .then(() => {
+          let target = null;
+          try {
+            const raw = readSetting(STORAGE_KEY, '');
+            target = raw ? JSON.parse(raw) : null;
+          } catch (error) {
+            target = null;
+          }
+
+          if (!target || !target.songId) {
+            this.message = '没有谱面目标，请返回重试';
+            return;
+          }
+
+          this.title = target.title || '谱面确认';
+          const diffLabel = target.diffLabel || '';
+          const level = target.level || '';
+          this.subText = (diffLabel + ' ' + level).trim();
+          this.diffLabel = diffLabel;
+          this.level = level;
+
+          api
+            .fetchChartText(target.songId)
+            .then((text) => this.onChartText(text, target))
+            .catch((error) => {
+              console.error('[AstraMai] 谱面加载失败：', error);
+              this.message = (error && error.message) || '谱面加载失败';
+            });
+        })
+        .catch((error) => {
+          console.error('[AstraMai] Chart 初始化失败：', error);
+          this.message = '初始化失败';
+        });
+    },
+
+    onChartText(text, target) {
+      let parsed = null;
+      try {
+        parsed = parseMaidata(text);
+      } catch (error) {
+        console.error('[AstraMai] 谱面解析失败：', error);
+        this.message = '谱面解析失败';
+        return;
+      }
+
+      // 难度是 0 基（0=初级 … 4=Re:Master），maidata 里对应 inote_{n+2}
+      const idx = Number(target.difficulty) + 2;
+      const chart = parsed && parsed.charts ? parsed.charts[idx] : null;
+
+      if (!chart || !chart.notes || chart.notes.length === 0) {
+        this.message = '这张谱面没有音符数据';
+        return;
+      }
+
+      this.allNotes = chart.notes;
+      this.duration =
+        chart.duration || chart.notes[chart.notes.length - 1].t + 2;
+      this.cursor = 0;
+      this.loaded = true;
+      this.ended = false;
+      this.message = '';
+      this.subText = this.diffLabel + ' ' + this.level + ' · ' + chart.notes.length + ' 音符';
+
+      // 给 0.8 秒起跑缓冲：负数表示「还没到 0 秒」
+      this.elapsed = -0.8;
+      this.playStart = Date.now() - (this.elapsed * 1000) / this.speed;
+      this.paused = false;
+      this.hintText = '点画面暂停';
+
+      this.startTimer();
+    },
+
+    startTimer() {
+      this.stopTimer();
+      this.timer = setInterval(() => this.tick(), TICK_MS);
+      this.tick();
+    },
+
+    /* ── 时间 ─────────────────────────────────────────────────── */
+
+    nowSeconds() {
+      if (this.paused) return this.elapsed;
+      return ((Date.now() - this.playStart) / 1000) * this.speed;
+    },
+
+    togglePause() {
+      if (!this.loaded) return;
+
+      if (this.ended) {
+        // 重新开始
+        this.ended = false;
+        this.message = '';
+        this.elapsed = -0.8;
+        this.playStart = Date.now() - (this.elapsed * 1000) / this.speed;
+        this.paused = false;
+        this.cursor = 0;
+        this.hintText = '点画面暂停';
+        this.startTimer();
+        return;
+      }
+
+      if (this.paused) {
+        // 继续
+        this.playStart = Date.now() - (this.elapsed * 1000) / this.speed;
+        this.paused = false;
+        this.hintText = '点画面暂停';
+      } else {
+        this.elapsed = this.nowSeconds();
+        this.paused = true;
+        this.hintText = '已暂停 · 点画面继续';
+      }
+      this.tick();
+    },
+
+    toggleSpeed() {
+      if (!this.loaded) {
+        // 还没加载完也能先切
+      }
+      const cur = this.nowSeconds();
+      this.elapsed = cur;
+      this.speed = this.speed === 1 ? 1.5 : 1;
+      this.speedLabel = this.speed === 1 ? '1.0x' : '1.5x';
+      if (!this.paused) {
+        this.playStart = Date.now() - (cur * 1000) / this.speed;
+      }
+      this.tick();
+    },
+
+    /* ── 每帧 ─────────────────────────────────────────────────── */
+
+    tick() {
+      if (!this.loaded) return;
+
+      const now = this.nowSeconds();
+      const endAt = this.duration + 1.2;
+
+      if (now > endAt) {
+        this.ended = true;
+        this.paused = true;
+        this.elapsed = endAt;
+        this.viewNotes = [];
+        this.message = '播放结束 · 点画面重播';
+        this.hintText = '';
+        this.progressText = '完成';
+        this.stopTimer();
+        return;
+      }
+
+      this.buildView(now);
+
+      const total = Math.max(1, Math.round(this.duration));
+      const cur = Math.max(0, Math.min(total, Math.round(now)));
+      const text = this.fmtTime(cur) + ' / ' + this.fmtTime(total);
+      if (text !== this.lastProgress) {
+        this.lastProgress = text;
+        this.progressText = text;
+      }
+    },
+
+    fmtTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return m + ':' + (r < 10 ? '0' : '') + r;
+    },
+
+    /** 把时间映射成字段里的 y（判定线 = FIELD_H）。 */
+    yAt(t, now) {
+      const y = FIELD_H * (1 - (t - now) / LOOKAHEAD);
+      if (y < -80) return -80;
+      if (y > FIELD_H + 60) return FIELD_H + 60;
+      return y;
+    },
+
+    buildView(now) {
+      const notes = this.allNotes;
+      const out = [];
+
+      // 推进 cursor：已经完全划过的音符跳过
+      while (
+        this.cursor < notes.length &&
+        notes[this.cursor].t + (notes[this.cursor].dur || 0) < now - 0.4
+      ) {
+        this.cursor += 1;
+      }
+
+      for (let i = this.cursor; i < notes.length; i += 1) {
+        const n = notes[i];
+        if (n.t > now + LOOKAHEAD) break;
+
+        const dur = n.dur || 0;
+
+        if (n.type === 'hold') {
+          const lane = (n.from || 1) - 1;
+          const yTop = this.yAt(n.t + dur, now) - 16;
+          const yBot = this.yAt(n.t, now) + 16;
+          out.push({
+            x: lane * LANE_W + 11,
+            y: yTop,
+            w: 28,
+            h: Math.max(16, yBot - yTop),
+            color: COLORS.hold,
+            rot: 0,
+          });
+          continue;
+        }
+
+        if (n.type === 'slide') {
+          const x0 = ((n.from || 1) - 1) * LANE_W + LANE_W / 2;
+          const x1 = ((n.to || 1) - 1) * LANE_W + LANE_W / 2;
+          const y0 = this.yAt(n.t, now);
+          const y1 = this.yAt(n.t + dur, now);
+          const dx = x1 - x0;
+          const dy = y1 - y0;
+          const len = Math.max(12, Math.sqrt(dx * dx + dy * dy));
+          out.push({
+            x: (x0 + x1) / 2 - len / 2,
+            y: (y0 + y1) / 2 - 5,
+            w: len,
+            h: 10,
+            color: COLORS.slide,
+            rot: (Math.atan2(dy, dx) * 180) / Math.PI,
+          });
+          continue;
+        }
+
+        // tap / break / touch —— 方块
+        const size = n.type === 'break' ? 38 : 32;
+        const lane = (n.from || 1) - 1;
+        out.push({
+          x: lane * LANE_W + (LANE_W - size) / 2,
+          y: this.yAt(n.t, now) - size / 2,
+          w: size,
+          h: size,
+          color: COLORS[n.type] || COLORS.tap,
+          rot: 0,
+        });
+      }
+
+      this.viewNotes = out;
+    },
+  };
+</script>

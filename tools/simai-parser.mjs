@@ -161,7 +161,15 @@ export function parseInote(text, defaultBpm) {
   return { notes, stats, duration: sec };
 }
 
-/** 处理一个逗号分隔的 field（可能是和弦 `/`）。 */
+/**
+ * 滑条：`<起点><b?><形状><终点>`，例如
+ *   4-1  4>1  5<3  8^1  1v3  1w8  2s3  3z4  4p5  5q6  1pp5  2qq3
+ *   4b-7  1b-6  （b = break 滑条）
+ * 终点对 V 型是两位数（8V62），只取第一位当目标按钮。
+ */
+const SLIDE_RE = /^(\d)?(b)?(pp|qq|p|q|w|s|z|v|V|-|>|<|\^)(\d)/;
+
+/** 处理一个逗号分隔的 field（可能是和弦 `/`，也可能是 `*` 链式滑条）。 */
 function handleField(field, t, bpm, notes) {
   if (!field || field === '*') return;
 
@@ -169,48 +177,62 @@ function handleField(field, t, bpm, notes) {
     const p = part.replace(/^\*+/, '');
     if (!p) continue;
 
-    // 滑条： 1-5[2:1] / 4>1[8:1] / 1V38[12:1] / 1w8[8:13] ...
-    const slide = p.match(/^(\d)(pp|qq|p|q|w|s|z|v|V|-|>|<|\^)(\d)/);
-    if (slide) {
-      const dur = readDur(p, bpm);
-      notes.push({
-        t,
-        type: 'slide',
-        from: Number(slide[1]),
-        to: Number(slide[3]),
-        dur,
-      });
-      continue;
-    }
+    /*
+     * `*` 分隔的是同一条滑条的续接：
+     *   1<5[4:1]*>5[4:1]        → 1→5，然后 5→5
+     *   6b<3[8:3]*qq3[8:3]      → 6→3（break），然后 3→3
+     * 续接段可以省略起点数字（`>5` / `qq3`），起点就是上一段的终点。
+     */
+    const segs = p.split('*');
+    let prevTo = 0;
 
-    // hold: 1h[2:1]
-    const hold = p.match(/^(\d)h/);
-    if (hold) {
-      const dur = readDur(p, bpm);
-      notes.push({ t, type: 'hold', from: Number(hold[1]), dur });
-      continue;
-    }
+    for (let si = 0; si < segs.length; si += 1) {
+      const seg = segs[si];
+      if (!seg) continue;
 
-    // touch: T 开头 / 字母数字组合（DX 谱）
-    if (/^[Tt]/.test(p)) {
-      notes.push({ t, type: 'touch' });
-      continue;
-    }
+      const slide = seg.match(SLIDE_RE);
+      if (slide) {
+        const from = slide[1] ? Number(slide[1]) : prevTo;
+        const to = Number(slide[4]);
+        const isBreak = Boolean(slide[2]);
+        const dur = readDur(seg, bpm);
+        notes.push({ t, type: 'slide', from, to, dur, break: isBreak });
+        // break 滑条同时算一个 break（API 的物量也是这么算的）
+        if (isBreak) notes.push({ t, type: 'break', from });
+        prevTo = to;
+        continue;
+      }
 
-    // break: 1b
-    const brk = p.match(/^(\d)b/i);
-    if (brk) {
-      notes.push({ t, type: 'break', from: Number(brk[1]) });
-      continue;
-    }
+      // 非滑条的段（tap / hold / break / touch）只在第一段处理
+      if (si > 0) continue;
 
-    // tap: 1
-    const tap = p.match(/^(\d)/);
-    if (tap) {
-      notes.push({ t, type: 'tap', from: Number(tap[1]) });
-      continue;
+      // hold: 1h[2:1]
+      const hold = seg.match(/^(\d)h/);
+      if (hold) {
+        const dur = readDur(seg, bpm);
+        notes.push({ t, type: 'hold', from: Number(hold[1]), dur });
+        continue;
+      }
+
+      // touch
+      if (/^[Tt]/.test(seg)) {
+        notes.push({ t, type: 'touch' });
+        continue;
+      }
+
+      // break: 1b
+      const brk = seg.match(/^(\d)b/i);
+      if (brk) {
+        notes.push({ t, type: 'break', from: Number(brk[1]) });
+        continue;
+      }
+
+      // tap: 1
+      const tap = seg.match(/^(\d)/);
+      if (tap) {
+        notes.push({ t, type: 'tap', from: Number(tap[1]) });
+      }
     }
-    // 其它（如 `*` 星星）忽略
   }
 }
 

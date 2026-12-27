@@ -30,13 +30,14 @@
 
     <!-- 谱面确认：逐难度列出定数、物量、谱师 -->
     <list class="charts">
-      <list-item class="chart" type="item" for="{{ charts }}">
+      <list-item class="chart" type="item" for="{{ charts }}" @click="openChart($idx)">
         <text class="chart__diff" style="color: {{ $item.color }}">{{ $item.diff }}</text>
         <text class="chart__level" style="color: {{ $item.color }}">{{ $item.level }}</text>
         <div class="chart__main">
           <text class="chart__total">物量 {{ $item.total }}</text>
           <text class="chart__breakdown">{{ $item.breakdown }}</text>
           <text class="chart__designer">谱师 {{ $item.designer }}</text>
+          <text class="chart__go">看谱面 ›</text>
         </div>
       </list-item>
     </list>
@@ -231,6 +232,13 @@
       margin-bottom: 8px;
     }
   }
+
+  /* 看谱面提示 */
+  .chart__go {
+    font-size: 13px;
+    color: #ff5f9e;
+    margin-top: 2px;
+  }
 </style>
 
 <script>
@@ -240,8 +248,8 @@
   const { chunithmDifficultyColor, chunithmDifficultyName } = core;
   const { isAudioAvailable, onEnded, play, stop } = audio;
   const { mark } = diag;
-  const { goBack } = navigation;
-  const { readSetting, warmUp } = store;
+  const { goBack, push } = navigation;
+  const { readSetting, warmUp, writeSetting } = store;
 
   /** 难度序号 → 简称，与游戏内一致。 */
   /** 舞萌难度简称。中二走 chunithmDifficultyName，两套不能混用。 */
@@ -344,6 +352,9 @@
         total: chart.notes ? chart.notes.total : '--',
         breakdown: buildBreakdown(chart.notes),
         designer: chart.note_designer || '未知',
+        // 谱面确认要用：难度序号（0 基）+ 曲目 id
+        difficulty: chart.difficulty,
+        songId: song.id,
       }));
 
       if (this.charts.length === 0) this.hint = '这首歌没有谱面数据';
@@ -380,6 +391,30 @@
       stop();
       this.playing = false;
       this.hint = '';
+    },
+
+    /**
+     * 打开谱面确认（看这张谱面的音符）。
+     *
+     * 走本地存储传参：路由只带字符串，而谱面页需要
+     * songId + 难度序号 + 标题/等级。
+     */
+    openChart(index) {
+      const chart = this.charts[index];
+      if (!chart) return;
+      try {
+        writeSetting('chartTarget', JSON.stringify({
+          songId: chart.songId,
+          difficulty: chart.difficulty,
+          diffLabel: chart.diff,
+          level: chart.level,
+          title: this.title,
+        }));
+      } catch (error) {
+        console.error('[AstraMai] 写入谱面目标失败：', error);
+        return;
+      }
+      push('/chart');
     },
 
     onBack() {
