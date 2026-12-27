@@ -315,7 +315,14 @@
             .then((text) => this.onChartText(text, target))
             .catch((error) => {
               console.error('[AstraMai] 谱面加载失败：', error);
-              this.message = (error && error.message) || '谱面加载失败';
+              const msg = String((error && error.message) || '');
+              // 落雪的谱面文本只覆盖一部分曲目（实测约一半 404）。
+              // 404 不是「网络错误」，是这首歌没有谱面文本 —— 不要吓用户。
+              if (msg.indexOf('404') >= 0) {
+                this.message = '这首歌暂无谱面文本（数据源未收录）';
+              } else {
+                this.message = msg || '谱面加载失败';
+              }
             });
         })
         .catch((error) => {
