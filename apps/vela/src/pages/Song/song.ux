@@ -338,7 +338,10 @@
       // 当前游戏由搜索页写在存储里（详情页是它跳过来的）
       const isChunithm = song.game === 'chunithm';
 
-      const charts = song.charts || [];
+      // ⚠️ 搜索接口给的是 `difficulties`（数组），不是 `charts`。
+      // 之前只读 `song.charts` → 永远是空数组 → 页面上直接显示
+      // 「这首歌没有谱面数据」，谱面列表都出不来。
+      const charts = song.charts || song.difficulties || [];
       this.charts = charts.map((chart) => ({
         // 难度名与配色都按游戏取：中二有 6 档且 WE 是特殊谱面，
         // 用舞萌那张 5 档表会把 ULTIMA 显示成 #4、WE 显示成 #5
